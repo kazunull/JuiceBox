@@ -933,12 +933,12 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         chat_enter();
         memset(chat.token, 'a', 64);
         chat.count = 3;
-        chat.rows[0] = (ChatLine){1, 7, "Nova", "Wer hört gerade mit?"};
-        chat.rows[1] = (ChatLine){2, 3, "Skyline", "Ich bin dabei :world: der Song ist stark"};
+        chat.rows[0] = (ChatLine){1, 7, "Nova", "Who is listening right now?"};
+        chat.rows[1] = (ChatLine){2, 3, "Skyline", "Me :world: this one goes hard"};
         chat.rows[2] = (ChatLine){3, 10, "Echo_99", "999 forever!"};
         if (chat_screen == 23) {
             kb_open(SEND_TEXT);
-            strcpy(chat.input, "Ich auch, mach lauter :world:");
+            strcpy(chat.input, "Turn it up :world:");
             xp = 98000;
         }
     }
