@@ -1,0 +1,24 @@
+# Bauergebnisse
+/build/
+/dist/
+/backups/
+*.pkg
+/eboot.bin
+/pkg.gp4
+/sce_sys/param.sfo
+
+# Sony-Module: aus dem eigenen Toolchain uebernehmen, nicht weiterverteilen
+/sce_module/
+/sce_sys/about/right.sprx
+
+# Eigener Server: Adresse bleibt lokal
+/server_address.txt
+/include/server_secret.h
+*.sqlite3
+*.db
+
+# Fremdes Repository, siehe README
+/third_party/
+
+__pycache__/
+/.obsidian/

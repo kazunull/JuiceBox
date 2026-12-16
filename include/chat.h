@@ -1,0 +1,15 @@
+#pragma once
+#include <stdint.h>
+/* Der Chat lebt nur im Radio: ein Fenster rechts, zum Schreiben eine Tastatur darueber. */
+void chat_enter(void);
+void chat_leave(void);
+void chat_tick(int open);
+void chat_shutdown(void);
+void chat_panel_draw(float x, float y, float w, float h, int focused);
+void chat_overlay_draw(void);
+void chat_panel_open(int select);      /* 0: schreiben bzw. anmelden, 1: Nachricht waehlen */
+int  chat_panel_active(void);          /* Tastatur oder Auswahl offen: alle Tasten gehoeren dem Chat */
+void chat_panel_input(uint32_t pressed, uint32_t repeat);
+unsigned chat_revision(void);
+/* einmalig 1 direkt nach erfolgreicher Anmeldung */
+int chat_registered(void);

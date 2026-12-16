@@ -1,0 +1,358 @@
+static int fm_on(void) { return ST->radio || fm.started || fm.waiting; }
+
+/* Remix/KI: vom Admin gesperrt, oder der Titel sagt es selbst. Offizielle Veroeffentlichungen
+ * duerfen "Remix" heissen, solange sie nicht gesperrt sind. */
+static int fm_unwanted(const ApiTrack *track, const char *title)
+{
+    if (cloud_blocked(title)) return 1;
+    if (!cloud_marked(title)) return 0;
+    return !(track && cloud_marked(track->title) &&
+             !strncmp(track->path, API_RELEASED_ROOT, sizeof(API_RELEASED_ROOT) - 1));
+}
+
+static int fm_live_unwanted(void)
+{
+    return ST->radio && g_radio.status == 1 && !g_radio.ad && *g_radio.title &&
+           fm_unwanted(mini_song(), g_radio.title);
+}
+
+static const ApiTrack *fm_lyrics_track(int next)
+{
+    static ApiTrack live[2];
+    if (!ST->radio) {
+        if (!fm.started) return NULL;
+        return next ? (fm.count ? &g_tracks[fm.queue[0]] : NULL) : &fm.track;
+    }
+    const char *title = next ? g_radio.next_title : g_radio.title;
+    const char *id = next ? g_radio.next_id : g_radio.id;
+    if ((!next && g_radio.ad) || (!*title && !*id)) return NULL;
+    const ApiTrack *match = next || *id ? NULL : mini_song();
+    if (match && *match->vault_id) return match;
+    ApiTrack *track = &live[next];
+    if (strcmp(track->title, title)) snprintf(track->title, sizeof(track->title), "%s", title);
+    if (strcmp(track->vault_id, id)) snprintf(track->vault_id, sizeof(track->vault_id), "%s", id);
+    return track;
+}
+
+static NpLyrics fm_lyrics;
+static int fm_line = -1;
+
+/* Feinabgleich der Live-Lyrics in halben Sekunden (Viereck frueher, Dreieck spaeter). */
+#define FM_OFFSET_FILE KZ_LOG_DIR "/lyrics_sync.txt"
+static int fm_offset_steps = -999;
+
+static double fm_offset(void)
+{
+    if (fm_offset_steps == -999) {
+        fm_offset_steps = 0;
+        FILE *f = fopen(FM_OFFSET_FILE, "rb");
+        if (f) {
+            int v;
+            if (fscanf(f, "%d", &v) == 1 && v >= -20 && v <= 20) fm_offset_steps = v;
+            fclose(f);
+        }
+    }
+    return fm_offset_steps * .5;
+}
+
+static double fm_lyrics_pos(void) { return radio_elapsed() + fm_offset(); }
+
+static void fm_nudge(int step)
+{
+    fm_offset();
+    if (fm_offset_steps + step < -20 || fm_offset_steps + step > 20) return;
+    fm_offset_steps += step;
+    FILE *f = fopen(FM_OFFSET_FILE, "wb");
+    if (f) { fprintf(f, "%d\n", fm_offset_steps); fclose(f); }
+    else kz_log("[radio] lyrics offset not saved");
+    char text[64];
+    snprintf(text, sizeof(text), "Lyrics %+.1f s", fm_offset_steps * .5);
+    toast(text);
+    fm.revision++;
+}
+
+static void fm_lyrics_tick(void)
+{
+    const ApiTrack *track = fm_lyrics_track(0);
+    fm_lyrics = lyrics_overlay(track);
+    fm_line = -1;
+    if (fm_lyrics.count) {
+        int anchor;
+        fm_line = fm_lyrics.synced ? lyrics_at(fm_lyrics.lines, fm_lyrics.count,
+                    ST->radio ? fm_lyrics_pos() : ST->pos, &anchor) : 0;
+    }
+}
+
+static const char *fm_mini_lyric(void)
+{
+    return ST->state == PLAYER_PLAYING && fm_on() && fm_line >= 0
+           ? fm_lyrics.lines[fm_line].text : NULL;
+}
+
+static uint64_t fm_key(const ApiTrack *track)
+{
+    return radio_track_key(*track->vault_id ? track->vault_id : track->path);
+}
+
+static void fm_pool(void)
+{
+    fm.pool_count = 0;
+    fm.count = 0;
+    if (fm.station == RADIO_CHARTS) {
+        fm.pool_count = charts_radio_indices(g_tracks, g_archive_count, fm.pool, API_MAX_TRACKS);
+        return;
+    }
+    for (int i = 0; fm.station != RADIO_LIVE && i < g_archive_count; i++) {
+        const ApiTrack *track = &g_tracks[i];
+        if (!music_track_path(track->path)) continue;
+        if (fm.station != RADIO_ALL) {
+            const VaultSong *song = *track->vault_id ? vault_song_by_id(track->vault_id) : NULL;
+            int category = fm.station == RADIO_SESSIONS ? VAULT_SESSIONS : VAULT_UNRELEASED;
+            if (!song || !(song->categories & (1u << category))) continue;
+        }
+        fm.pool[fm.pool_count++] = i;
+    }
+}
+
+static void fm_fill(void)
+{
+    uint64_t used[RADIO_QUEUE];
+    for (int i = 0; i < fm.count; i++) used[i] = fm_key(&g_tracks[fm.queue[i]]);
+    if (!fm.pool_count) return;
+    if (!fm.rng) fm.rng = (unsigned)time(NULL)|1u;
+    fm.rng = fm.rng*1664525u+1013904223u;
+    int index = (int)((fm.rng >> 8) % (unsigned)fm.pool_count);
+    for (int n = 0; n < fm.pool_count && fm.count < RADIO_QUEUE; n++) {
+        int choice = fm.pool[index];
+        if (++index == fm.pool_count) index = 0;
+        const ApiTrack *track = &g_tracks[choice];
+        if (!music_track_path(track->path) || fm_unwanted(track, track->title)) continue;
+        uint64_t key = fm_key(track);
+        if (radio_excluded(key) || (fm.started && key == fm_key(&fm.track)) || key == fm.live.key)
+            continue;
+        int duplicate = 0;
+        for (int i = 0; i < fm.count; i++) duplicate |= key == used[i];
+        if (duplicate) continue;
+        used[fm.count] = key;
+        fm.queue[fm.count++] = choice;
+    }
+}
+
+static void fm_push(RadioHistory *entry)
+{
+    entry->played = time(NULL);
+    radio_history_push(entry);
+    fm.inserted = sceKernelGetProcessTime();
+    fm.revision++;
+}
+
+static void fm_finish_local(void)
+{
+    if (!fm.started) return;
+    RadioHistory entry = {.key = fm_key(&fm.track)};
+    snprintf(entry.title, sizeof(entry.title), "%s", fm.track.title);
+    snprintf(entry.subtitle, sizeof(entry.subtitle), "Juice WRLD · %s", fm.track.era);
+    snprintf(entry.cover, sizeof(entry.cover), "%s", fm.track.path);
+    fm_push(&entry);
+    fm.started = 0;
+}
+
+static void fm_advance(void)
+{
+    int was_local = fm.started;
+    fm_finish_local();
+    fm.waiting = 0;
+    fm.menu = 0;
+    if (fm.station == RADIO_LIVE) {
+        remote_send("radio");
+    } else {
+        fm_fill();
+        if (!fm.count) {
+            if (was_local || ST->radio) remote_send("stop");
+            toast(KZ_TR("Keine weiteren Titel verfügbar", "No more tracks available"));
+        } else if (remote_mode() != REMOTE_LOCAL) {
+            toast(KZ_TR("Auto-DJ ist im lokalen Player verfügbar", "Auto-DJ is available in the local player"));
+        } else {
+            fm.track = g_tracks[fm.queue[0]];
+            memmove(fm.queue, fm.queue+1, (size_t)(--fm.count)*sizeof(fm.queue[0]));
+            fm.started = engine_radio_track(fm.track.path, fm.track.title);
+            fm_fill();
+        }
+    }
+    fm.changed = sceKernelGetProcessTime();
+    fm.revision++;
+}
+
+static void fm_tick(int catalog_changed)
+{
+    static unsigned audio, chart;
+    if (catalog_changed || audio != audio_revision ||
+        (fm.station == RADIO_CHARTS && chart != charts_revision())) {
+        audio = audio_revision;
+        chart = charts_revision();
+        fm_pool();
+        fm_fill();
+        fm.revision++;
+    }
+    int live_track = ST->radio && g_radio.status == 1 && !g_radio.ad && *g_radio.title;
+    int ended = fm.live.key && (!ST->radio || (live_track && strcmp(fm.live.title, g_radio.title)));
+    if (ended) {
+        fm_push(&fm.live);
+        fm.live = (RadioHistory){0};
+    }
+    if (live_track && !fm.live.key) {
+        const ApiTrack *track = mini_song();
+        fm.live.key = track ? fm_key(track) : radio_track_key(g_radio.title);
+        snprintf(fm.live.title, sizeof(fm.live.title), "%s", g_radio.title);
+        snprintf(fm.live.subtitle, sizeof(fm.live.subtitle), "%s · %s", g_radio.artist, g_radio.album);
+        snprintf(fm.live.cover, sizeof(fm.live.cover), "@radio:%s", g_radio.title);
+        fm.changed = sceKernelGetProcessTime();
+        fm.revision++;
+    }
+    if (fm.started && !engine_radio_active()) fm_finish_local();
+    else if (fm.started && ST->state == PLAYER_STOPPED) fm_advance();
+    if (fm.waiting && (fm.count || g.cat_error < 0 ||
+                       (g_archive_count && (fm.station != RADIO_CHARTS || !charts_loading()))))
+        fm_advance();
+}
+
+static int fm_paths(const char **paths)
+{
+    paths[0] = fm.started ? fm.track.path : g_radio_art;
+    for (int i = 0; i < RADIO_QUEUE; i++)
+        paths[1+i] = !ST->radio && i < fm.count ? g_tracks[fm.queue[i]].path : "";
+    if (ST->radio && g_radio.next_title[0]) {
+        snprintf(next_radio_art, sizeof(next_radio_art), "@radio:%s", g_radio.next_title);
+        paths[1] = next_radio_art;
+    }
+    for (int i = 0; i < FM_HISTORY_COVERS; i++) {
+        const RadioHistory *entry = radio_history_at(i);
+        paths[1+RADIO_QUEUE+i] = entry ? entry->cover : "";
+    }
+    return 1+RADIO_QUEUE+FM_HISTORY_COVERS;
+}
+
+static void fm_power(void)
+{
+    int on = fm_on();
+    if (on) {
+        fm.waiting = fm.menu = 0;
+        fm_finish_local();
+        remote_send("stop");
+    } else if (fm.station != RADIO_LIVE && ((!g_archive_count && g.cat_error >= 0) ||
+                (fm.station == RADIO_CHARTS && !fm.count && charts_loading()))) {
+        fm.waiting = 1;
+    } else {
+        if (fm.station != RADIO_LIVE && !fm.pool_count) { fm_pool(); fm_fill(); }
+        fm_advance();
+    }
+    kz_log("[radio] X: %s -> %s", on ? "on" : "off", fm_on() ? "on" : "off");
+    fm.revision++;
+}
+
+static int fm_focusable(int item)
+{
+    if (item >= RF_POWER && item <= RF_LIVE) return 1;
+    if (item < RF_ACTION) return fm.station != RADIO_LIVE;
+    if (item == RF_ACTION) return 1;
+    if (item == RF_SKIP) return fm.started || (ST->radio && !g_radio.ad && *g_radio.title);
+    if (item == RF_MORE) return fm.started;
+    if (item == RF_LYRICS) return (fm.started || ST->radio);
+    if (item == RF_SAVE) return fm.started || (ST->radio && mini_song());
+    if (item == RF_LIKE) return fm.started || (ST->radio && mini_song());
+    if (item == RF_CHAT) return 1;
+    return item == RF_HISTORY && radio_history_count() != 0;
+}
+
+static void fm_select_station(int station)
+{
+    if (fm.station == station) return;
+    if (ST->radio && station != RADIO_LIVE && remote_mode() != REMOTE_LOCAL) {
+        toast(KZ_TR("Auto-DJ ist im lokalen Player verfügbar", "Auto-DJ is available in the local player"));
+        return;
+    }
+    int on = fm_on();
+    fm.station = station;
+    if (station == RADIO_CHARTS) charts_enter();
+    fm.waiting = 0;
+    fm.changed = sceKernelGetProcessTime();
+    fm_pool();
+    fm_fill();
+    if (on) {
+        if (ST->radio && station != RADIO_LIVE) remote_send("stop");
+        if (station != RADIO_LIVE && !fm.count &&
+            ((!g_archive_count && g.cat_error >= 0) || (station == RADIO_CHARTS && charts_loading())))
+            fm.waiting = 1;
+        else fm_advance();
+    }
+}
+
+static void fm_expand(int expanded)
+{
+    fm.expanded = expanded;
+    fm.expanded_at = sceKernelGetProcessTime();
+}
+
+static int fm_move(int item, int dx, int dy)
+{
+    static const int rows[] = {RF_POWER, RF_AUTO, RF_STATION, RF_ACTION, RF_CHAT, RF_HISTORY, RF_HISTORY+1};
+    int row = 0;
+    while (item >= rows[row+1]) row++;
+    if (dy) {
+        for (int r = row+dy; r >= 0 && r < (int)(sizeof(rows)/sizeof(rows[0]))-1; r += dy)
+            for (int n = rows[r]; n < rows[r+1]; n++)
+                if (fm_focusable(n)) return n;
+        if (dy < 0) g.focus = F_NAV;
+        else { g.return_focus = F_RADIO; g.mini_sel = 2; g.focus = F_MINI; }
+    } else {
+        for (int n = item+dx; n >= rows[row] && n < rows[row+1]; n += dx)
+            if (fm_focusable(n)) return n;
+        /* Das Chatfenster sitzt rechts neben den Aktionen. */
+        if (dx > 0 && rows[row] == RF_ACTION) return RF_CHAT;
+        if (dx < 0 && item == RF_CHAT)
+            for (int n = RF_CHAT-1; n >= RF_ACTION; n--)
+                if (fm_focusable(n)) return n;
+    }
+    return item;
+}
+
+static void fm_input(int dx, int dy, int enter, int back)
+{
+    int item = fm_focusable(fm.focus) ? fm.focus : RF_ACTION;
+    if (back) {
+        if (fm.menu) fm.menu = 0;
+        else if (fm.expanded) fm_expand(0);
+        else g.focus = F_NAV;
+    } else if (fm.menu && enter) {
+        if (fm.started && radio_block(fm_key(&fm.track))) fm_advance();
+        else toast(KZ_TR("Sperrliste konnte nicht gespeichert werden", "Could not save the block list"));
+        fm.menu = 0;
+    } else if (enter) {
+        if (item == RF_POWER) {
+            int on = fm_on();
+            fm_power();
+            if (!on && fm_on()) item = RF_ACTION;
+        } else if (item == RF_AUTO) {
+            if (fm.station == RADIO_LIVE) fm_select_station(RADIO_ALL);
+        } else if (item == RF_LIVE) fm_select_station(RADIO_LIVE);
+        else if (item < RF_ACTION) fm_select_station(RADIO_ALL+item-RF_STATION);
+        else if (item == RF_ACTION) {
+            if (fm.started && ST->state == PLAYER_PAUSED) remote_send("toggle");
+            else fm_power();
+        } else if (item == RF_SKIP && ST->radio) {
+            toast(cloud_report(g_radio.title, g_radio.artist)
+                      ? KZ_TR("Meldung wird gesendet …", "Sending report …")
+                      : KZ_TR("Kein Server eingerichtet", "No server configured"));
+        } else if (item == RF_SKIP) fm_advance();
+        else if (item == RF_LIKE) mini_save(0);
+        else if (item == RF_LYRICS) np_open();
+        else if (item == RF_SAVE) mini_download();
+        else if (item == RF_MORE) fm.menu = 1;
+        else if (item == RF_HISTORY) fm_expand(!fm.expanded);
+    } else if (dx || dy) {
+        fm.menu = 0;
+        item = fm_move(item, dx, dy);
+    }
+    fm.focus = item;
+    if (enter || back || dx || dy) fm.revision++;
+}

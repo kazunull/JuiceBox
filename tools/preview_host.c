@@ -1,0 +1,1064 @@
+/* PC-Renderharness: zeichnet die echten JuiceBox-Seiten (main.c + ui.c) in PPM-Dateien. */
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <time.h>
+#include <windows.h>
+#include "orbis/libkernel.h"
+#include "orbis/VideoOut.h"
+#define KZ_VERSION "2.28"
+#define main app_main
+#include "../src/main.c"
+#undef main
+#include "clip.h"
+#include "../src/quiz.c"
+#include "../src/dna.c"
+static char reward_xp[48];
+static void capture_rewards(const char *text, float right, float y, int px, uint32_t color)
+{
+    snprintf(reward_xp,sizeof reward_xp,"%s",text);
+    ui_text_right(text,right,y,px,color);
+}
+#define ui_text_right capture_rewards
+#include "../src/level.c"
+#undef ui_text_right
+#include "../src/universe.c"
+
+static void *g_bufs[2]; static int64_t g_arg; static int g_last;
+int32_t sceKernelCreateEqueue(OrbisKernelEqueue*q, const char*n){*q=1;return 0;}
+size_t sceKernelGetDirectMemorySize(void){return 1u<<30;}
+int32_t sceKernelAllocateDirectMemory(off_t a, off_t b, size_t c, size_t d, int32_t e, off_t*o){*o=0;return 0;}
+int32_t sceKernelMapDirectMemory(void**p, size_t s, int32_t a, int32_t b, off_t c, size_t d){*p=malloc(s);return 0;}
+int32_t sceKernelReleaseDirectMemory(off_t a, size_t b){return 0;}
+int32_t sceKernelWaitEqueue(OrbisKernelEqueue q, OrbisKernelEvent*e, int32_t n, int32_t*c, OrbisKernelUseconds*t){return 0;}
+int32_t sceVideoOutOpen(int32_t a, int32_t b, int32_t c, const void *d){return 1;}
+int32_t sceVideoOutClose(int32_t a){return 0;}
+int32_t sceVideoOutRegisterBuffers(int32_t h, int32_t s, void * const *b, int32_t n, const OrbisVideoOutBufferAttribute *a){for(int i=0;i<n;i++)g_bufs[i]=b[i];return 0;}
+int32_t sceVideoOutSubmitFlip(int32_t h, int32_t i, uint32_t m, int64_t arg){g_arg=arg;g_last=i;return 0;}
+void sceVideoOutSetBufferAttribute(void *a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g){}
+int32_t sceVideoOutSetFlipRate(int32_t a, int32_t b){return 0;}
+int32_t sceVideoOutAddFlipEvent(OrbisKernelEqueue q, int32_t h, void *u){return 0;}
+int32_t sceVideoOutGetFlipStatus(int32_t h, OrbisVideoOutFlipStatus *s){s->flipArg=g_arg;return 0;}
+unsigned home_allocations;
+static int mock_feed, feed_calls;
+static uint64_t test_elapsed, preview_now;
+uint64_t sceKernelGetProcessTime(void){return preview_now ? preview_now : test_elapsed + (uint64_t)clock()*1000;}
+int32_t kz_get_system_status(AppSystemStatus *s){memset(s,0,sizeof *s);return 0;}
+void kz_log(const char *fmt, ...){va_list ap;va_start(ap,fmt);vprintf(fmt,ap);va_end(ap);printf("\n");}
+void kz_log_init(void){}
+const char*kz_log_path(void){return "/data/juicebox.log";}
+char g_kz_dir[96]="kzdir";
+void kz_make_public(const char*p,int d){}
+long kz_file_size(const char *p){FILE*f=fopen(p,"rb");if(!f)return -1;fseek(f,0,SEEK_END);long n=ftell(f);fclose(f);return n;}
+int kz_thread_start(pthread_t *o, void *(*fn)(void *), void *a, size_t s, int d){ if(o) memset(o,0,sizeof *o); fn(a); return 0;}
+/* Engine */
+static int export_calls, stress_offline;
+void export_start(void){export_calls++;}
+void export_shutdown(void){}
+ExportStatus export_status(void){return (ExportStatus){0};}
+static int clip_status, clip_seconds;
+static char clip_path[600];
+void engine_clip(const char *path, unsigned seconds)
+{
+    assert(music_track_path(path));
+    strcpy(clip_path, path);
+    clip_seconds = seconds;
+    clip_status = CLIP_PLAYING;
+}
+static EngineStatus S;
+static int fm_engine;
+int engine_radio_active(void) { return fm_engine; }
+int engine_radio_track(const char *path, const char *title)
+{
+    (void)path;
+    (void)title;
+    fm_engine = 1;
+    S.state = PLAYER_PLAYING;
+    S.radio = 0;
+    S.pos = 0;
+    return 1;
+}
+int engine_clip_state(void) { return clip_status; }
+void engine_clip_stop(void) { clip_status = CLIP_IDLE; }
+static int light_value, motor_value, beats, fail_reset, fail_stop;
+int scePadSetLightBar(int handle, OrbisPadColor *c)
+{
+    assert(handle == 1 && c->g > c->b && c->b > c->r);
+    light_value = c->g;
+    return 0;
+}
+int scePadResetLightBar(int handle) {
+    if (fail_reset) { fail_reset = 0; return -1; }
+    light_value = 0; return 0;
+}
+int scePadSetVibration(int handle, const OrbisPadVibeParam *p)
+{
+    assert(handle == 1 && p->lgMotor <= 80 && !p->smMotor);
+    if (!p->lgMotor && fail_stop) { fail_stop = 0; return -1; }
+    motor_value = p->lgMotor;
+    beats += !!motor_value;
+    return 0;
+}
+void player_levels(uint32_t *bass, uint32_t *total)
+{
+    *bass = fm_engine ? 9000000+(unsigned)(preview_now/16667%17)*2500000 : 36000000;
+    *total = fm_engine ? 16000000+(unsigned)(preview_now/16667%11)*2600000 : 49000000;
+}
+static int scan_calls;
+int remote_init(void){return REMOTE_LOCAL;} int remote_mode(void){return REMOTE_LOCAL;}
+const char *remote_info(void){return "lokal";}
+static char last_command[80];
+void remote_send(const char*f,...){if (fm_engine && !strcmp(f,"stop")) { fm_engine = 0; S.state = PLAYER_STOPPED; S.radio = 0; } va_list ap;va_start(ap,f);vsnprintf(last_command,sizeof(last_command),f,ap);va_end(ap);}
+void remote_tick(void){} const EngineStatus *remote_status(void){return &S;}
+void remote_set_queue(const ApiTrack*t,int n){}
+int engine_album_queue(const ApiTrack *tracks, int n, unsigned *hash)
+{
+    *hash = 0;
+    for (int i = 0; i < n; i++) {
+        assert(music_track_path(tracks[i].path));
+        *hash = engine_hash(tracks[i].path, (unsigned)strlen(tracks[i].path), *hash);
+        *hash = engine_hash("\n", 1, *hash);
+    }
+    return n > 0;
+}
+unsigned engine_hash(const void *p, unsigned n, unsigned h)
+{
+    const unsigned char *bytes = p;
+    if (!h) h = 2166136261u;
+    while (n--) h = (h ^ *bytes++) * 16777619u;
+    return h;
+}
+int remote_export_report(char*p,size_t n){return -1;}
+int remote_diag(char l[][100],int m){snprintf(l[0],100,"Wiedergabe: lokal");return 1;}
+/* Text input */
+static const char *test_keyboard;
+void text_input_init(int u){} int text_input_active(void){return test_keyboard != NULL;}
+int text_input_open(const char*t){return test_keyboard != NULL;}
+int text_input_poll(char*t,size_t n)
+{
+    if (!test_keyboard) return -1;
+    snprintf(t, n, "%s", test_keyboard);
+    test_keyboard = NULL;
+    return 1;
+}
+void text_input_close(void){test_keyboard = NULL;}
+
+int net_init(void) { return 0; }
+void net_term(void) {}
+static int lyric_requests;
+static int search_requests;
+static const char *search_reply;
+void np_test_evict(const char *key,int disk);
+static const char *lyric_reply;
+static char lyric_url[2048];
+int net_get(const char *url, char **out, size_t *length, size_t max)
+{
+    if (mock_feed && (strstr(url,"/daily?") || strstr(url,"/charts?"))) {
+        ++feed_calls;
+        const char *body=strstr(url,"/daily?") ?
+            (mock_feed==2 ? "{\"data\":[]}" :
+              "{\"data\":[{\"song\":{\"id\":\"calm-down-out\",\"title\":\"Calm Down\",\"era\":\"OUT\",\"status\":\"leaked\"}}]}") :
+            "{\"data\":[{\"rank\":1,\"song\":{\"id\":\"k-like-a-russian-post\",\"title\":\"K Like A Russian\"}},"
+            "{\"rank\":2,\"song\":{\"id\":\"calm-down-out\",\"title\":\"Calm Down\"}},"
+            "{\"rank\":3,\"song\":{\"id\":\"show-stopper-drfl\",\"title\":\"Show Stopper\"}}]}";
+        *out=_strdup(body);
+        *length=strlen(body);
+        return 0;
+    }
+    if (stress_offline) { *out = NULL; *length = 0; return -1; }
+    if (strstr(url,TRACKER_BASE_URL "/search?q=")) {
+        assert(search_reply);
+        ++search_requests;
+        *out=_strdup(search_reply);
+        *length=strlen(*out);
+        return 0;
+    }
+    if (strstr(url, "/lyrics") || strstr(url, "https://lrclib.net/api/")) {
+        assert(max == 512*1024);
+        lyric_requests++;
+        strcpy(lyric_url, url);
+        if (!lyric_reply) return -1;
+        *out = _strdup(lyric_reply);
+        *length = strlen(*out);
+        return 0;
+    }
+    *out = NULL;
+    if (length) *length = 0;
+    return -1;
+}
+int net_download_file(const char *url, const char *path) { return -1; }
+void net_url_encode(const char *in, char *out, size_t n)
+{
+    size_t written = 0;
+    for (; *in && written + 4 < n; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (isalnum(c) || strchr("-_.~/", c)) out[written++] = (char)c;
+        else written += (size_t)snprintf(out + written, n - written, "%%%02X", c);
+    }
+    out[written] = 0;
+}
+void api_cover_use_fallback(const char *path) {}
+void api_cover_cache_path(const char *url, char *out, unsigned size) { out[0] = 0; }
+
+static void press(unsigned button)
+{
+    handle_input(button, button, 0);
+}
+
+static void check_lyrics(void)
+{
+    np_test_evict("@sample",1);
+    np_test_evict("@missing",1);
+    set_tab(TAB_PLAYER, 0);
+    last_command[0] = 0;
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    assert(show_lyrics && !*last_command);
+    lyrics_poll(NULL, 1, 0);
+    assert(!lyric_requests);
+    ApiTrack t = {.title="Test & Demo [v2] (feat. X)", .vault_id="sample"};
+    lyric_reply = "{\"data\":{\"synced\":true,\"lines\":[{\"text\":\"Test 01\",\"startMs\":100,\"endMs\":300}]}}";
+    lyrics_poll(&t, 1, 0);
+    assert(!strcmp(lyric_url, TRACKER_BASE_URL "/songs/sample/lyrics"));
+    lyrics_poll(&t, 1, 0);
+    unsigned rev = lyrics_revision();
+    lyrics_poll(&t, 1, .15);
+    assert(lyrics_revision() != rev);
+    rev = lyrics_revision();
+    lyrics_poll(&t, 1, .3);
+    assert(lyrics_revision() != rev);
+    strcpy(t.vault_id, "missing");
+    lyric_reply = "{\"data\":{\"plain\":\"\"}}";
+    test_elapsed += 1100000;
+    lyrics_poll(&t, 1, 0);
+    lyrics_poll(&t, 1, 0);
+    assert(lyric_requests == 2);
+    test_elapsed += 1100000;
+    lyric_reply = "{\"plainLyrics\":\"01\\n02\\n03\\n04\\n05\\n06\\n07\\n08\\n09\\n10\"}";
+    lyrics_poll(&t, 1, 0);
+    lyrics_poll(&t, 1, 0);
+    assert(lyrics_scrollable() && strstr(lyric_url, "artist_name=Juice%20WRLD&track_name=Test%20%26%20Demo"));
+    rev = lyrics_revision();
+    press(ORBIS_PAD_BUTTON_DOWN);
+    assert(rev != lyrics_revision());
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    lyrics_poll(&t, 0, 0);
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    test_elapsed += 1100000;
+    lyrics_poll(&t, 1, 0);
+    assert(lyric_requests == 3 && !*last_command);
+    t.vault_id[0] = 0;
+    lyrics_poll(&t, 1, 0);
+    strcpy(t.path, "/data/music/Test Artist - Test & Demo [v2].mp3");
+    lyrics_poll(&t, 1, 0);
+    assert(!lyrics_scrollable());
+    test_elapsed += 1100000;
+    lyric_reply = NULL;
+    lyrics_poll(&t, 1, 0);
+    lyrics_poll(&t, 1, 0);
+    test_elapsed += 1100000;
+    lyrics_poll(&t, 1, 0);
+    assert(lyric_requests == 5);
+    lyrics_poll(&t, 0, 0);
+    lyric_reply = "{\"syncedLyrics\":\"[ar:Test]\\n[00:45.00][00:49.25]Pr\\u00fcfpunkt A\\n"
+                  "[00:46.5]Test 02\\n[00:47.00]Test 03\\n[00:48.00]Test 04\\n"
+                  "[00:50.00]Test 06\\n[00:51.00]Test 07\\n[00:52.00]Test 08\\n"
+                  "[00:53.00]Test 09\\n[offset:+250]\"}";
+    lyrics_poll(&t, 1, 48.99);
+    lyrics_poll(&t, 1, 48.99);
+    assert(lyric_requests == 6 && !strcmp(lyric_url,
+        "https://lrclib.net/api/get?artist_name=Test%20Artist&track_name=Test%20%26%20Demo"));
+    rev = lyrics_revision();
+    lyrics_poll(&t, 1, 49);
+    assert(lyrics_revision() != rev);
+    g.playing = g.sel = music_match_title(g_tracks, g_track_count, "10 Feet", 1);
+    assert(g.playing >= 0);
+    S = (EngineStatus){.state=PLAYER_PLAYING,.pos=49,.dur=194,.count=g_track_count,.index=g.playing};
+}
+
+static void check_profiles(int show_profile)
+{
+    char folder[MAX_PATH], file[MAX_PATH];
+    assert(GetTempPathA(MAX_PATH, folder) && GetTempFileNameA(folder, "jbx", 0, file));
+    assert(DeleteFileA(file) && profile_load(file));
+
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(ORBIS_PAD_BUTTON_UP);
+    assert(g.focus == F_PROFILE_ICON);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(g.focus == F_PROFILE);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_menu.editing == EDIT_PROFILE);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    press(ORBIS_PAD_BUTTON_L1);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_LEFT);
+    press(ORBIS_PAD_BUTTON_LEFT);
+    assert(profile_menu.key == PROFILE_KEY_DONE);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_active() == 1 && !strcmp(profile_name(1), "Ab"));
+    assert(!profile_create("ADMIN") && !profile_create("r-0.0_t") && !profile_create("aB"));
+    assert(!profile_rename("Moderator") && profile_rename("Test") && profile_rename("Ab"));
+    S = (EngineStatus){.index=0, .count=g_track_count, .state=PLAYER_PLAYING};
+    sync_playing();
+    mini_save(0); assert(mini_liked());
+    mini_save(0); assert(!mini_liked());
+    S = (EngineStatus){0};
+    sync_playing();
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_R2);
+    press(ORBIS_PAD_BUTTON_R3);
+    assert(g.focus == F_PROFILE && !strncmp(profile_menu.track.path, "@id:", 4));
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    assert(profile_track_count() == 1 && profile_song_at(0) == 0);
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_menu.editing == EDIT_PLAYLIST);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_OPTIONS);
+    assert(profile_menu.page == PROFILE_SONGS && profile_menu.list == 1);
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    assert(profile_track_count() == 2);
+
+    ApiTrack playable = {.path = "assets/images/logo.png", .title = "Lokaler Testtitel"};
+    profile_menu.track = playable;
+    press(ORBIS_PAD_BUTTON_TRIANGLE);
+    press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_queue_count == 2 && !strcmp(profile_queue[1].path, playable.path));
+    S.count = 2; S.qhash = profile_queue_hash; S.index = 1; S.state = PLAYER_PLAYING;
+    sync_playing();
+    assert(now_playing_track() == &profile_queue[1]);
+    S = (EngineStatus){0};
+    profile_queue_count = 0;
+    press(ORBIS_PAD_BUTTON_SQUARE);
+    assert(profile_track_count() == 2);
+
+    assert(profile_create("Zweites Profil"));
+    assert(profile_load(file) && profile_count() == 2 && profile_active() == 2);
+    assert(profile_list_at(0) == -1 && profile_song_at(0) == -1);
+    assert(!profile_remove_track(0) && profile_switch(1));
+    assert(profile_load(file) && profile_active() == 1 && profile_track_count() == 2);
+    S = (EngineStatus){.index=0, .count=g_track_count, .state=PLAYER_PLAYING};
+    sync_playing();
+    g.focus=F_MINI;
+    mini_save(1);
+    press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_track_count()==3 && g.focus==F_MINI);
+    S=(EngineStatus){0};
+    sync_playing();
+    puts("[preview] Profiles: navigation, creation, favorites, playlist, queue, persistence and isolation OK");
+    set_tab(TAB_HOME, 0);
+    if (show_profile) {
+        profile_open(1);
+        profile_menu.page = PROFILE_HOME;
+    }
+    assert(DeleteFileA(file));
+}
+
+static void check_audio_navigation(void)
+{
+    int catalog_error = 0;
+    for (int boot = 1; boot >= 0; --boot) {
+
+        catalog_start();
+        assert(catalog_poll(&catalog_error) && !catalog_error);
+        attach_saved();
+        assert(g_track_count > 1500 && !scan_calls);
+    }
+    int archive = g_track_count;
+    refresh_saved();
+    assert(scan_calls == 1 && g_track_count == archive + 1);
+    assert(!strcmp(g_titles[archive], "Local test"));
+    catalog_start();
+    assert(catalog_poll(&catalog_error));
+    attach_saved();
+    assert(scan_calls == 1 && g_track_count == archive + 1);
+    refresh_saved();
+    assert(g_track_count == archive);
+    puts("[preview] startup and refresh without directory access, local merge and removal OK");
+    assert(g_track_count >= 1500 && g_track_count <= g.home_all_total);
+    int known = music_match_title(g_tracks, g_track_count, "I SWEAR", 1);
+    assert(known >= 0);
+    assert(music_match_title(g_tracks, g_track_count, "K Like A Russian", 0) >= 0);
+    assert(music_match_title(g_tracks, g_track_count, "K Like A Russian", 1) >= 0);
+    assert(music_match_title(g_tracks, g_track_count, "Wrong Side Of The Bed (feat. Juice WRLD)", 0) >= 0);
+    const VaultSong song = {.id = "test", .title = "I SWEAR", .categories = 1u << VAULT_RELEASED};
+    open_home_song(&song, 0);
+    char expected[80];
+    snprintf(expected, sizeof(expected), "play %d", known);
+    assert(!strcmp(last_command, expected));
+    const VaultSong missing = {.id = "missing", .title = "Test title without an audio file"};
+    open_home_song(&missing, 0);
+    assert(g.tab == TAB_HOME && !strcmp(g.toast, T(S_HOME_NO_AUDIO)));
+
+    set_tab(TAB_LIBRARY, 0);
+    g.sel = 0;
+    press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(g.sel == 9);
+    press(ORBIS_PAD_BUTTON_LEFT);
+    assert(g.sel == 1);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(!strcmp(last_command, "play 1"));
+    set_tab(TAB_ALBUMS, 0);
+    assert(g.focus == F_LIST && g_browse_n > 0 && g_browse[0].is_dir);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(g_browse_n > 0 && !g_browse[0].is_dir);
+    snprintf(expected, sizeof(expected), "play %d", g_browse[0].track);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(!strcmp(last_command, expected));
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    assert(!strcmp(g.browse_prefix, API_RELEASED_ROOT) && g.browse_sel == 0);
+
+    open_search_editor();
+    assert(g.focus == F_PROFILE && profile_menu.editing == EDIT_SEARCH);
+    for (int i = 0; i < 19; i++) press(ORBIS_PAD_BUTTON_RIGHT);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    press(ORBIS_PAD_BUTTON_OPTIONS);
+    assert(g.focus == F_LIST && g.filter_n > 0 && !strcmp(g.search_text, "T"));
+    snprintf(expected, sizeof(expected), "play %d", g.filter[0]);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(!strcmp(last_command, expected));
+    set_tab(TAB_HOME, 0);
+    puts("[preview] Audio catalogue, Home playback, album open/play/back and playable search results OK");
+}
+
+static void choose_answer(int answer)
+{
+    if ((answer ^ game.pick) & 1) press(ORBIS_PAD_BUTTON_RIGHT);
+    if ((answer ^ game.pick) & 2) press(ORBIS_PAD_BUTTON_DOWN);
+    press(ORBIS_PAD_BUTTON_CROSS);
+}
+
+static void check_badge_labels(void)
+{
+    const int levels[] = {0, 1, 21, 49, 50, INT_MAX};
+    const char *expected[] = {"LVL 1", "LVL 1", "LVL 21", "LVL 49", "LVL 50+ MAX", "LVL 50+ MAX"};
+    char text[BADGE_TEXT_CAP];
+    for (int i = 0; i < 6; ++i) {
+        badge_text(levels[i], text);
+        assert(!strcmp(text, expected[i]));
+    }
+    for (int level = 1; level <= 50; ++level) {
+        assert(badge_label_fits(level, 111));
+        for (int size = 167; size <= 180; ++size)
+            assert(badge_label_fits(level, size));
+    }
+}
+
+static void check_quiz(int result)
+{
+    const char *bad[] = {"", "-2", "7x", "42\n9", "2147483648", "000000000001"};
+    for (int i = 0; i < 6; i++) {
+        FILE *f = fopen(XP_FILE, "wb");
+        assert(f && fputs(bad[i], f) >= 0 && !fclose(f));
+        assert(load_xp() == 0);
+    }
+    for (int i = 2; i <= 50; i++) {
+        xp = 40*i*(i-1)-1;
+        assert(level_current() == i-1);
+        xp++;
+        assert(level_current() == i);
+    }
+    xp = INT_MAX-10;
+    assert(level_award(1000) && load_xp() == INT_MAX && level_current() == 50);
+    remove(XP_FILE);
+    xp = -1;
+    for (unsigned limit = 48000; limit <= 144000; limit += 96000) {
+        unsigned sent = 0;
+        while (sent < limit) {
+            int16_t block[512];
+            memset(block, 1, sizeof(block));
+            unsigned valid = clip_trim(block, 256, sent, limit);
+            assert(valid && valid <= 256);
+            for (unsigned i = 0; i < 512; i++) assert(!!block[i] == (i < valid*2));
+            sent += valid;
+        }
+        assert(sent == limit);
+    }
+    ApiTrack sample[5] = {0};
+    for (int i = 0; i < 5; i++) {
+        snprintf(sample[i].path, 600, "Original Files/%d.mp3", i);
+        snprintf(sample[i].title, 256, "Song %d", i);
+    }
+    strcpy(sample[4].title, " SONG0 ");
+    quiz_enter(sample, 5);
+    assert(game.phase == EMPTY && !clip_status);
+    quiz_leave();
+    remove(SCORE_FILE);
+    set_tab(TAB_EXTRAS, 0);
+    extras_select(EXTRA_QUIZ);
+    EngineStatus before = S;
+    last_command[0] = 0;
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(quiz_active() && frame_signature() != frame_signature());
+    for (int r = 0; r < 10; r++) {
+        Question *q = game.questions+r;
+        assert(game.phase == ASK && game.round == r && clip_seconds == 1);
+        assert(!strcmp(clip_path, q->path));
+        for (int i = 0; i < r; i++) assert(strcmp(q->path,game.questions[i].path));
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < i; j++) assert(strcmp(q->answer[i],q->answer[j]));
+        press(ORBIS_PAD_BUTTON_CROSS);
+        assert(game.phase == ASK && clip_status == CLIP_PLAYING);
+        if (!r) {
+            clip_status = CLIP_FAILED;
+            press(ORBIS_PAD_BUTTON_CROSS);
+            assert(clip_status == CLIP_PLAYING && clip_seconds == 1);
+        }
+        clip_status = CLIP_DONE;
+        if (r == 1) choose_answer(q->correct ^ 1);
+        if (r == 2) press(ORBIS_PAD_BUTTON_SQUARE);
+        if (r == 1 || r == 2) {
+            assert(clip_seconds == 3 && !strcmp(clip_path,q->path));
+            assert(game.streak == (r == 2));
+            clip_status = CLIP_DONE;
+        }
+        choose_answer(q->correct ^ (r == 2));
+        assert(game.phase == REVEAL && clip_status == CLIP_IDLE);
+        press(ORBIS_PAD_BUTTON_CROSS);
+    }
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(load_xp() == 850 && level_current() == 5 && game.previous_level == 1);
+    if (result) { remove(XP_FILE); remove(SCORE_FILE); return; }
+    assert(game.phase == RESULT && game.score == 850 && game.streak == 7 && game.best == 850);
+    ambient_for_screen();
+    ui_begin_frame(THEME_BG);
+    quiz_draw();
+    ui_end_frame();
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    assert(!quiz_active() && !*last_command && !memcmp(&before,&S,sizeof(S)));
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(game.best == 850);
+    clip_status = CLIP_DONE;
+    choose_answer(game.questions[0].correct);
+    assert(game.score == 100);
+    press(ORBIS_PAD_BUTTON_CIRCLE);
+    assert(!quiz_active() && !clip_status && load_xp() == 850);
+    assert(level_award(650) && load_xp() == 1500 && level_current() == 6);
+    remove(XP_FILE);
+    remove(SCORE_FILE);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    for (int i = 0; i < 3; i++) {
+        clip_status = CLIP_DONE;
+        choose_answer(game.questions[i].correct);
+        press(ORBIS_PAD_BUTTON_CROSS);
+    }
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    puts("[preview] Quiz: PCM limits, catalogue, input, retry, 10 rounds and best score OK");
+}
+
+#include "preview_party.h"
+#include "preview_chat.h"
+#include "preview/stress.h"
+
+static void check_stage3(int mode)
+{
+    set_tab(TAB_EXTRAS, 0);
+    extras_select(EXTRA_QUIZ);
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(extras_selection() == EXTRA_LEVEL);
+    press(ORBIS_PAD_BUTTON_DOWN);
+    assert(extras_selection() == EXTRA_PARTY);
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(extras_selection() == EXTRA_CHAT);
+    press(ORBIS_PAD_BUTTON_UP);
+    assert(extras_selection() == EXTRA_LEVEL);
+    for (int i = EXTRA_DNA; i <= EXTRA_SPACE; i++) {
+        extras_select(i);
+        handle_input(ORBIS_PAD_BUTTON_CROSS, 0, 0);
+        assert(extras_active() == i && frame_signature() != frame_signature());
+        handle_input(ORBIS_PAD_BUTTON_CIRCLE, 0, 0);
+        assert(!extras_active() && g.focus == F_EXTRAS);
+    }
+    dna_reset();
+    dna_sample("A", 0, 100, .4f, .8f, 1);
+    uint32_t first = seed;
+    dna_sample("A", 50, 100, 1, 1, 0);
+    assert(history[0].seen && !history[240].seen);
+    dna_sample("B", 50, 100, 1, 1, 1);
+    assert(!history[0].seen && history[240].seen && seed != first);
+    dna_sample("A", 0, 0, 0, 0, 1);
+    assert(seed == first && !history[240].seen);
+    Pad pad = {.handle=1};
+    uint32_t press, repeat, held;
+    S.state = PLAYER_PLAYING;
+    preview_pad_error = -1;
+    pad_update(&pad, &press, &repeat, &held);
+    assert(!press && !repeat && !held);
+    preview_pad_error = 0;
+    universe_enter(NULL, 0);
+    assert(!universe_queue(NULL, 0, profile_queue, PROFILE_TRACK_MAX));
+    extras_select(EXTRA_SPACE);
+    handle_input(ORBIS_PAD_BUTTON_CROSS, 0, 0);
+    assert(total > 2);
+    preview_pad.connected = 1;
+    preview_pad.leftStick.x = 228;
+    preview_pad.leftStick.y = 128;
+    pad_update(&pad, &press, &repeat, &held);
+    pad_update(&pad, &press, &repeat, &held);
+    assert(target == 1);
+    advance_camera(1.0);
+    advance_camera(1.1);
+    float mid = camera;
+    assert(mid > .5f && mid < 1.f);
+    handle_input(0, ORBIS_PAD_BUTTON_RIGHT, 0);
+    assert(target == 2);
+    advance_camera(1.11);
+    assert(fabsf(camera-mid) < .0001f);
+    advance_camera(1.21);
+    assert(camera > 1 && camera < 2);
+    universe_move(-1, 0);
+    advance_camera(1.22);
+    advance_camera(1.53);
+    assert(camera == 1);
+    universe_move(1, 0);
+    handle_input(ORBIS_PAD_BUTTON_CROSS, 0, 0);
+    assert(!strcmp(last_command, "play 0") && profile_queue_count == albums[2].count);
+    for (int i = 0; i < profile_queue_count; i++)
+        assert(!strncmp(profile_queue[i].path, albums[2].path, strlen(albums[2].path)));
+    handle_input(ORBIS_PAD_BUTTON_CIRCLE, 0, 0);
+    extras_select(mode);
+    handle_input(ORBIS_PAD_BUTTON_CROSS, 0, 0);
+    if (mode == EXTRA_DNA) {
+        for (int i = 0; i < 380; i++)
+            dna_sample("10 Feet", (i+.5)*194/BINS, 194, .5f+.45f*sin(i*.13),
+                       .55f+.27f*cos(i*.21)+.16f*sin(i*1.6), 1);
+    } else if (mode == EXTRA_SPACE) {
+        for (int i = 0; i < total; i++)
+            if (strstr(albums[i].name, "Death Race") || strstr(albums[i].name, "DEATH RACE")) { target = i; break; }
+        if (!target) universe_move(0, 1);
+    }
+    puts("[preview] Navigation, DNA, level overview, stick and album queue OK");
+}
+
+#include "preview/home.h"
+#include "preview/np_regression.h"
+#include "preview/now_playing.h"
+
+const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
+{
+    if (!width || !height || ui_init() < 0) return NULL;
+    i18n_init();
+    if (getenv("JB_PREVIEW_EN")) i18n_set(LANG_EN);
+    cover_index_init("assets/images/cover-index.tsv");
+    cover_pack_init("assets/images/cover-thumbs.bin");
+    if (vault_init("assets/images/vault-home.json") <= 0) return NULL;
+    g.playing = -1;
+    g.home_sel = 0;
+    g.home_quick = H_PLAY;
+    g.focus = F_HOME;
+    rebuild_home();
+    home_walk();
+    puts("[preview] Home shortcuts and category navigation OK");
+    handle_input(ORBIS_PAD_BUTTON_L3, ORBIS_PAD_BUTTON_L3, 0);
+    assert(g.focus == F_MINI && g.mini_sel == 2);
+    for (int i = 0; i < 3; i++)
+        handle_input(ORBIS_PAD_BUTTON_RIGHT, ORBIS_PAD_BUTTON_RIGHT, 0);
+    assert(g.mini_sel == 5);
+    press(ORBIS_PAD_BUTTON_TOUCH_PAD);
+    assert(g.tab == TAB_PLAYER && g.focus == F_LIST);
+    set_tab(TAB_HOME, 0);
+    puts("[preview] Mini-player queue navigation OK");
+    check_audio_navigation();
+    g.focus=F_MINI; g.mini_sel=5;
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(g.mini_sel == 7);
+    S=(EngineStatus){.radio=1,.state=PLAYER_PLAYING,.index=-1};
+    g_radio=(RadioInfo){.title="I SWEAR",.status=1};
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(transfer.running && transfer.done && strstr(transfer.url,MUSIC_AUDIO_URL)==transfer.url);
+    assert(strstr(transfer.path, KZ_MUSIC_DIR "/I SWEAR [") == transfer.path);
+    poll_download();
+    assert(!transfer.running && transfer.result<0);
+    g_radio.ad=1;
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(!transfer.running);
+    S=(EngineStatus){.index=0,.state=PLAYER_PLAYING,.count=g_track_count};
+    sync_playing();
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(transfer.running && transfer.done && strstr(transfer.url,MUSIC_AUDIO_URL)==transfer.url);
+    poll_download();
+    g_radio=(RadioInfo){0};
+    S=(EngineStatus){0};
+    sync_playing();
+    puts("[preview] Download routing, FM, ad exclusion and failed request recovery OK");
+    set_tab(TAB_HOME, 0);
+    vault_audio_map(g_tracks, g_archive_count);
+    rebuild_home();
+    assert(g.home_total == g_archive_count);
+    for (int i=0;i<g.home_count;i++) assert(vault_audio(g.home_tracks[i]) >= 0);
+    int chat_screen = show_profile >= 22 ? show_profile : 0;
+    if (chat_screen) show_profile = 2;
+    int home_mode = show_profile == 0;
+    int stress = show_profile == 13;
+    if (stress) show_profile = 0;
+    int result = show_profile == 11;
+    int live = show_profile == 12 ? EXTRA_CHAT : show_profile >= 7 && show_profile <= 10 ? show_profile-5 : 0;
+    int quiz = show_profile == 6 || result;
+    int extras = show_profile == 4;
+    int lyrics = show_profile == 3;
+    int favorites = show_profile == 21;
+    if (favorites) show_profile = 0;
+    int radio_mode = show_profile >= 14 ? show_profile : 0;
+    int radio = show_profile == 2 || radio_mode;
+    show_profile = show_profile == 1;
+    RadioInfo sample;
+    const char ad_test[] = "{\"is_live\":true,\"now_playing\":{\"is_ad\":true}}";
+    assert(!radio_parse(ad_test,strlen(ad_test),&sample) && sample.ad);
+    const char song_test[] = "{\"is_live\":true,\"now_playing\":{\"title\":\"Addicted\"}}";
+    assert(!radio_parse(song_test,strlen(song_test),&sample) && !sample.ad);
+    const char stale_test[] = "{\"is_live\":true,\"now_playing\":{\"title\":\"A\",\"elapsed_ms\":10000,\"duration_ms\":200000},\"stale_seconds\":3.5}";
+    assert(!radio_parse(stale_test,strlen(stale_test),&sample) && sample.elapsed > 13.4 && sample.elapsed < 13.6);
+    ApiTrack two[2] = {{.path="x/a.mp3",.title="Empty (v2)"},{.path="x/b.mp3",.title="Empty",.vault_id="7"}};
+    assert(music_match_radio(two,2,"Empty (v1)","") == 1 && music_match_radio(two,2,"Empty (v2)","") == 0);
+    assert(music_match_radio(two,2,"Other","") == -1);
+    assert(cloud_marked("Lost (Remix)") && cloud_marked("Lost [AI Cover]") && cloud_marked("Lost sped up"));
+    assert(!cloud_marked("Ain't Livin' Right") && !cloud_marked("Lost (v2)") && !cloud_marked("Said Ai"));
+    cloud_blocklist_set("{\"blocked\":[\"fakesong\",\"other\"]}");
+    assert(cloud_blocked("Fake Song") && !cloud_blocked("Real Song"));
+    cloud_blocklist_set("{\"blocked\":[]}");
+    assert(!cloud_blocked("Fake Song"));
+    {
+        uint8_t nonce[12] = {1,2,3}, text[100] = "geheim", keep[100];
+        memcpy(keep, text, sizeof text);
+        cloud_seal(nonce, text, sizeof text);
+        assert(memcmp(keep, text, sizeof text));
+        cloud_seal(nonce, text, sizeof text);
+        assert(!memcmp(keep, text, sizeof text));
+    }
+    UiTexture test_image = {0};
+    unsigned char *png; int bytes;
+    assert(avatar_read("assets/images/logo.png",&test_image,&png,&bytes));
+    free(png); ui_texture_free(&test_image);
+    assert(!avatar_read("assets/images/music-index.json",&test_image,&png,&bytes));
+    check_profiles(show_profile);
+    if (stress) check_switches();
+    if (live == EXTRA_LEVEL) check_badge_labels();
+    if (extras || live == EXTRA_LEVEL) xp = 17000;
+    if (extras) { set_tab(TAB_EXTRAS, 0); extras_select(EXTRA_QUIZ); }
+    if (live == EXTRA_CHAT) check_chat();
+    else if (live == EXTRA_PARTY) check_party();
+    else if (live) check_stage3(live);
+    if (lyrics) check_lyrics();
+    if (quiz) check_quiz(result);
+    if (home_mode) {
+        home_fixture();
+        const char *paths[COVER_SLOTS];
+        char tmp[COVER_SLOTS][128];
+        int n=visible_paths(paths,tmp);
+        for (int i=0;i<n;++i) if (*paths[i]) bundled_texture(paths[i],&g.visible_covers[i]);
+    } else if (live == EXTRA_SPACE) {
+        const char *paths[COVER_SLOTS];
+        int n = universe_paths(paths, COVER_SLOTS, g.visible_covers);
+        for (int i = 0; i < n; i++)
+            bundled_texture(paths[i], &g.visible_covers[i]);
+        assert(target < n && g.visible_covers[target].px);
+    } else for (int i = 0; i < g.home_count; i++)
+        bundled_texture(g.home_tracks[i]->cover_key, &g.visible_covers[i]);
+
+    UiTexture current = {0};
+    if (!bundled_texture("@id:10-feet-drfl", &current)) return NULL;
+    if (lyrics) {
+        g.cover = current;
+        strcpy(g.cover_for, "@id:10-feet-drfl");
+        strcpy(g.playing_path, g.cover_for);
+    }
+    if (radio && (!radio_mode || radio_mode >= 19)) {
+        set_tab(TAB_RADIO, 0);
+        S=(EngineStatus){.radio=1,.state=PLAYER_PLAYING,.lag_ms=1500,.pos=6};
+        RadioInfo station={.title="Previous",.status=1,.duration=66,.elapsed=65,.sampled_at=1000000};
+        radio_sync(&station,1500000);
+        assert(radio_elapsed()==64);
+        station = (RadioInfo){.title="10 Feet",.status=1,.duration=194,.elapsed=.25,.sampled_at=2000000};
+        S.pos=7;
+        radio_sync(&station,2000000);
+        assert(!strcmp(g_radio.title,"Previous"));
+        S.pos=8.5;
+        radio_sync(&station,3500000);
+        assert(!strcmp(g_radio.title,"10 Feet") && radio_elapsed()==.25);
+        S.buffering=1;
+        radio_sync(&station,4500000);
+        assert(radio_elapsed()==.25);
+        S.buffering=0;
+        radio_pos=49.4;
+        g_radio = (RadioInfo){.title="10 Feet", .id="preview-live", .artist="Juice WRLD", .album="Death Race for Love",
+            .next="Juice WRLD - I SWEAR", .next_title="I SWEAR", .status=1, .duration=194, .elapsed=49};
+        for (int j=0; j<2; ++j) ui_texture_free(&g.visible_covers[j]);
+        assert(bundled_texture("@radio:10 Feet", &g.visible_covers[0]));
+        assert(bundled_texture("@radio:I SWEAR", &g.visible_covers[1]));
+        np_load_test(fm_lyrics_track(0), NULL, np_sample);
+        fm_lyrics_tick();
+        assert(fm_mini_lyric());
+        fm.focus = RF_LYRICS;
+        if (radio_mode == 19) {
+            press(ORBIS_PAD_BUTTON_CROSS);
+            assert(np.opened);
+            np_update(fm_lyrics_track(0), &g.visible_covers[0], g_radio.title, radio_elapsed());
+            assert(np.active >= 0);
+            press(ORBIS_PAD_BUTTON_CIRCLE);
+            assert(np.closing);
+            preview_now = np.closing+200001;
+            np_finish_close();
+            assert(!np.opened && fm.focus == RF_LYRICS && g.focus == F_RADIO);
+            press(ORBIS_PAD_BUTTON_CROSS);
+            preview_now += 350000;
+            np_update(fm_lyrics_track(0), &g.visible_covers[0], g_radio.title, radio_elapsed());
+        }
+        if (radio_mode == 20) {
+            press(ORBIS_PAD_BUTTON_DOWN);
+            assert(fm.focus == RF_CHAT);
+        }
+    }
+    if (radio_mode >= 14 && radio_mode <= 18) {
+        set_tab(TAB_RADIO, 0);
+        assert(fm.focus == RF_ACTION && !fm_on());
+        press(ORBIS_PAD_BUTTON_UP);
+        assert(fm.focus == RF_AUTO);
+        press(ORBIS_PAD_BUTTON_RIGHT);
+        assert(fm.focus == RF_LIVE);
+        press(ORBIS_PAD_BUTTON_CROSS);
+        assert(fm.station == RADIO_LIVE && !fm_on());
+        press(ORBIS_PAD_BUTTON_LEFT);
+        press(ORBIS_PAD_BUTTON_CROSS);
+        press(ORBIS_PAD_BUTTON_DOWN);
+        assert(fm.focus == RF_STATION && fm.station == RADIO_ALL && fm.count == RADIO_QUEUE);
+        press(ORBIS_PAD_BUTTON_DOWN);
+        assert(fm.focus == RF_ACTION);
+        if (radio_mode != 16) {
+            press(ORBIS_PAD_BUTTON_CROSS);
+            assert(fm.started && fm.count == RADIO_QUEUE);
+            for (int i = 0; i < 24; i++) {
+                uint64_t key = fm_key(&fm.track);
+                assert(!radio_excluded(key));
+                int next = fm.queue[0];
+                if (!i) S.state = PLAYER_STOPPED;
+                if (!i) fm_tick(0);
+                else fm_advance();
+                assert(fm.started && !strcmp(g_tracks[next].path, fm.track.path));
+                assert(radio_excluded(key));
+            }
+            uint64_t blocked = fm_key(&fm.track);
+            fm.focus = RF_MORE;
+            press(ORBIS_PAD_BUTTON_CROSS);
+            assert(fm.menu);
+            press(ORBIS_PAD_BUTTON_CROSS);
+            assert(!fm.menu && radio_excluded(blocked) && fm_key(&fm.track) != blocked);
+            assert(radio_history_count() == RADIO_HISTORY);
+            fm.focus = RF_MORE;
+            press(ORBIS_PAD_BUTTON_DOWN);
+            assert(fm.focus == RF_CHAT);
+            /* Der Chat bleibt im Radio; X oeffnet keine eigene Seite. */
+            handle_input(ORBIS_PAD_BUTTON_CROSS, 0, 0);
+            assert(!extras_active() && g.tab == TAB_RADIO);
+            if (chat_panel_active()) handle_input(ORBIS_PAD_BUTTON_CIRCLE, 0, 0);
+            assert(fm.focus == RF_CHAT);
+            handle_input(ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_LEFT, 0);
+            assert(fm.focus >= RF_ACTION && fm.focus < RF_CHAT);
+            while (fm.focus != RF_CHAT) handle_input(ORBIS_PAD_BUTTON_RIGHT, ORBIS_PAD_BUTTON_RIGHT, 0);
+            puts("[preview] radio -> live chat -> radio OK");
+            press(ORBIS_PAD_BUTTON_DOWN);
+            assert(fm.focus == RF_HISTORY);
+            press(ORBIS_PAD_BUTTON_DOWN);
+            printf("[radio] focus: power -> mode -> station -> actions -> chat -> history -> mini\n");
+            assert(g.focus == F_MINI);
+            press(ORBIS_PAD_BUTTON_CIRCLE);
+            press(ORBIS_PAD_BUTTON_CIRCLE);
+            assert(g.focus == F_NAV);
+            set_tab(TAB_RADIO, 0);
+            if (radio_mode == 15) {
+                fm.focus = RF_ACTION;
+                press(ORBIS_PAD_BUTTON_CROSS);
+                assert(!fm_on() && !strcmp(last_command, "stop") && !fm_mini_lyric());
+            } else {
+                int index = music_match_title(g_tracks, g_archive_count, "10 Feet", 1);
+                assert(index >= 0);
+                fm.track = g_tracks[index];
+                snprintf(fm.track.vault_id, sizeof(fm.track.vault_id), "preview-radio");
+                np_load_test(&fm.track, NULL, np_sample);
+                assert(lyrics_overlay(&fm.track).synced);
+                S.pos = 49.4;
+                S.dur = 194;
+                fm_lyrics_tick();
+                assert(fm_mini_lyric());
+                fm.focus = radio_mode == 17 ? RF_HISTORY : RF_ACTION;
+                if (radio_mode == 17) {
+                    press(ORBIS_PAD_BUTTON_CROSS);
+                    assert(fm.expanded);
+                }
+            }
+        }
+        const char *paths[COVER_SLOTS];
+        int n = fm_paths(paths);
+        for (int i = 0; i < n; i++) {
+            ui_texture_free(&g.visible_covers[i]);
+            if (*paths[i]) bundled_texture(paths[i], &g.visible_covers[i]);
+        }
+        if (fm.started && !g.visible_covers[0].px)
+            assert(bundled_texture("@radio:10 Feet", &g.visible_covers[0]));
+        fm.changed = 1;
+    }
+    if (favorites) {
+        for (int i = 0, added = 0; added < 6 && i < g_archive_count; i += 7, added++) {
+            ApiTrack t = g_tracks[i];
+            if (t.vault_id[0]) snprintf(t.path, sizeof(t.path), "@id:%s", t.vault_id);
+            profile_toggle_track(0, &t, 0);
+        }
+        fav_refresh();
+        assert(fav_n >= 2);
+        printf("[fav] n=%d\n", fav_n);
+        g.tab = TAB_FAVORITES;
+        g.focus = F_FAVORITES;
+        const char *paths[COVER_SLOTS];
+        char tmp[COVER_SLOTS][128];
+        int n = visible_paths(paths, tmp);
+        for (int i = 0; i < n; ++i) if (*paths[i]) bundled_texture(paths[i], &g.visible_covers[i]);
+    }
+    if (chat_screen) {
+        { FILE *f = fopen(SERVER, "wb"); assert(f); fputs("https://chat.example", f); fclose(f); }
+        set_tab(TAB_RADIO, 0);
+        g.focus = F_RADIO;
+        fm.focus = RF_CHAT;
+        chat_enter();
+        memset(chat.token, 'a', 64);
+        chat.count = 3;
+        chat.rows[0] = (ChatLine){1, 7, "Nova", "Wer hört gerade mit?"};
+        chat.rows[1] = (ChatLine){2, 3, "Skyline", "Ich bin dabei :world: der Song ist stark"};
+        chat.rows[2] = (ChatLine){3, 10, "Echo_99", "999 forever!"};
+        if (chat_screen == 23) {
+            kb_open(SEND_TEXT);
+            strcpy(chat.input, "Ich auch, mach lauter :world:");
+            xp = 98000;
+        }
+    }
+    const char *tabs[TAB_COUNT];
+    for (int i = 0; i < TAB_COUNT; i++) tabs[i] = T(k_tab_ids[i]);
+    if (home_mode) {
+        home_capture(&current,tabs);
+        np_regression(&current,tabs);
+        if (!getenv("JB_HOME_LAYOUT_ONLY") || getenv("JB_NP_LAYOUT_ONLY")) np_capture(&current);
+        FILE *f=fopen("build/preview/home_default.bgra","rb"); assert(f);
+        assert(fread(g_bufs[g_last],4,1920*1080,f)==1920*1080);
+        fclose(f);
+        *width=1920; *height=1080;
+        ui_texture_free(&current);
+        return g_bufs[g_last];
+    }
+    enum { SAMPLES = 300 };
+    int64_t timing[SAMPLES];
+    double screen_ms[SAMPLES];
+    unsigned alloc_before = 0;
+    FILE *capture = radio_mode == 18 ? fopen("build/preview/radio_anim.rgb", "wb") : NULL;
+    if (radio_mode == 18) assert(capture);
+    int warmup = radio_mode == 14 || extras ? 5 : 1;
+    for (int i = -warmup; i < SAMPLES; i++) {
+        if (i == 0) alloc_before = home_allocations;
+        if (radio_mode >= 14 && radio_mode <= 18) preview_now = 20000000+i*16667;
+        if (capture && i == 0) {
+            fm_advance();
+            UiTexture swap = g.visible_covers[0];
+            g.visible_covers[0] = g.visible_covers[1];
+            g.visible_covers[1] = swap;
+            fm.focus = RF_ACTION;
+            fm_lyrics_tick();
+        }
+        LARGE_INTEGER start, end, rate;
+        QueryPerformanceFrequency(&rate);
+        QueryPerformanceCounter(&start);
+        if (!np.opened) {
+            ambient_for_screen();
+            ui_begin_frame(THEME_BG);
+        }
+        if (live) extras_draw_live("10 Feet", 154, 194, 1, 2000000+i*16667);
+        else if (quiz) quiz_draw();
+        else {
+        if (!np.opened) {
+            ui_draw_shell(favorites ? TAB_FAVORITES : extras ? TAB_EXTRAS : lyrics ? TAB_PLAYER : radio ? TAB_RADIO : TAB_HOME,
+                          0, tabs, TAB_DISCOVER, g.home_all_total);
+            ui_draw_profile_icon(show_profile, profile_active() != 0);
+        }
+        if (extras || radio) {
+            LARGE_INTEGER screen_start, screen_end;
+            QueryPerformanceCounter(&screen_start);
+            if (extras) extras_draw(1);
+            else if (np.opened) np_begin(&np);
+            else { draw_radio_tab(); }
+            QueryPerformanceCounter(&screen_end);
+            if (i >= 0) screen_ms[i] = (screen_end.QuadPart-screen_start.QuadPart)*1000.0/rate.QuadPart;
+        } else if (favorites) draw_favorites_tab(); else if (lyrics) draw_player_tab(); else draw_home_tab();
+        if (show_profile == 1) draw_profile();
+        const char *line = radio ? fm_mini_lyric() : NULL;
+        int playing = !radio || ST->state == PLAYER_PLAYING;
+        ui_draw_miniplayer(playing ? &current : NULL, playing ? "10 Feet" : T(S_NOTHING),
+                           line || !playing ? "" : "Juice WRLD · Death Race for Love",
+                           playing, playing ? 49.4 : 0, playing ? 194 : 0,
+                           radio && ST->radio, 0, 0, radio ? 7 : -1, radio && playing);
+        if (line) ui_draw_miniplayer_lyric(line);
+        if (np.opened) np_draw(&np);
+        if (!extras && !lyrics && !radio && !favorites) ui_home_footer(focus_hints(),extra_hints());
+        else ui_draw_footer(focus_hints(), extra_hints());
+        if (radio) chat_overlay_draw();   /* wie in main.c: ueber der Fussleiste */
+        }
+        QueryPerformanceCounter(&end);
+        if (i >= 0) timing[i] = (end.QuadPart - start.QuadPart) * 1000000 / rate.QuadPart;
+        ui_end_frame();
+        if (capture && i >= 0 && i < 24) {
+            const uint32_t *pixels = g_bufs[g_last];
+            for (int y = 0; y < 270; y++) {
+                unsigned char row[480*3];
+                for (int x = 0; x < 480; x++) {
+                    uint32_t pixel = pixels[(y*4)*1920+x*4];
+                    row[3*x] = (unsigned char)(pixel>>16);
+                    row[3*x+1] = (unsigned char)(pixel>>8);
+                    row[3*x+2] = (unsigned char)pixel;
+                }
+                assert(fwrite(row, sizeof(row), 1, capture) == 1);
+            }
+        }
+    }
+    if (capture) assert(!fclose(capture));
+    if (extras || radio) {
+        double mean = 0;
+        for (int i = 0; i < SAMPLES; i++) mean += screen_ms[i];
+        printf("[preview] screen CPU mean %.3f ms, %u allocations in %d warm frames\n",
+               mean/SAMPLES, home_allocations-alloc_before, SAMPLES);
+    }
+    for (int i = 1; i < SAMPLES; i++) {
+        int64_t value = timing[i];
+        int j = i;
+        while (j > 0 && timing[j - 1] > value) { timing[j] = timing[j - 1]; j--; }
+        timing[j] = value;
+    }
+    printf("[preview] CPU render p95 %.2f ms (%d frames, excludes present)\n",
+           timing[SAMPLES * 95 / 100 - 1] / 1000.0, SAMPLES);
+    *width = 1920;
+    *height = 1080;
+    extras_leave();
+    quiz_leave();
+    assert(!light_value && !motor_value);
+    ui_texture_free(&current);
+    return g_bufs[g_last];
+}
+
+void download_init(void){} const char *download_target_dir(void){return KZ_MUSIC_DIR;}
+const char *download_relative_path(const char *path){const char prefix[]=KZ_MUSIC_DIR "/";return !strncmp(path,prefix,sizeof(prefix)-1)?path+sizeof(prefix)-1:path;}
+int download_list_saved(ApiTrack **t){
+    *t = NULL;
+    if (++scan_calls != 1) return 0;
+    *t = calloc(1, sizeof(ApiTrack));
+    assert(*t);
+    strcpy((*t)->path, KZ_MUSIC_DIR "/Local test.mp3");
+    strcpy((*t)->title, "Local test");
+    return 1;
+}

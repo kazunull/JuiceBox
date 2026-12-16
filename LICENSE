@@ -1,0 +1,23 @@
+JuiceBox – Source-Available License
+
+Copyright (c) 2026 KazuNull. All rights reserved.
+
+This is NOT open-source software. The source code is published so that people
+can read it and see what the application does.
+
+Without prior written permission from the copyright holder you may NOT:
+- modify this software or create derivative works from it,
+- redistribute it, re-upload it or publish builds of it, modified or unmodified,
+- use its code in other projects,
+- connect modified or unofficial builds to the official JuiceBox chat server,
+- use it commercially.
+
+You may view the source code. Rights that GitHub's Terms of Service grant to
+other users of public repositories (viewing and forking on GitHub) remain
+unaffected; a fork grants no further rights.
+
+The software is provided "as is", without warranty of any kind.
+
+Third-party components (including OpenOrbis, GoldHEN Plugins SDK, dr_mp3, stb
+and the fonts in assets/fonts) remain under their own licenses. Music, cover art
+and lyrics belong to their respective rights holders and are not covered here.
