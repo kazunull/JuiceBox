@@ -1,6 +1,7 @@
 """JuiceBox private chat. Terminate public TLS at a trusted reverse proxy."""
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -21,10 +22,22 @@ RULES = moderation.build()
 LEVELS = dict(zip("world juice think angel heartbreak headphones hoodie mask peace crown cups smile mic mood ascended cassette lowkey max".split(),
                   (1, 3, 5, 7, 10, 16, 18, 18, 20, 20, 20, 22, 25, 25, 30, 35, 40, 50)))
 MAX_ID = 2**63 - 1
+# Namen, mit denen sich niemand als Betreiber ausgeben darf.
+RESERVED = ("admin", "moderator", "system", "server", "support", "owner", "juicebox", "kazunull")
 MAX_SIGNUPS = 60        # neue Konten je Stunde insgesamt
 MAX_REQUESTS = 300      # Anfragen je Minute und Adresse (ein Geraet braucht etwa 30)
 # Alte Sticker-Namen (bis 2.47). Nach einer Version entfernen.
 ALIASES = (("welt", "world"), ("saft", "juice"), ("denk", "think"), ("engel", "angel"), ("herz", "heartbreak"), ("kopfhoerer", "headphones"), ("maske", "mask"), ("krone", "crown"), ("becher", "cups"), ("mikro", "mic"), ("vibe", "mood"), ("legende", "ascended"), ("kassette", "cassette"), ("chill", "lowkey"))
+
+
+def subnet(ip):
+    """Bei IPv6 zaehlt das /64-Netz: ein Anschluss hat beliebig viele Einzeladressen."""
+    if ":" not in ip:
+        return ip
+    try:
+        return str(ipaddress.ip_network(ip + "/64", strict=False).network_address)
+    except ValueError:
+        return ip
 
 
 def modern(text):
@@ -45,6 +58,8 @@ def initialize(db):
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, level INTEGER, text TEXT);
         CREATE TABLE IF NOT EXISTS reports(
             id INTEGER REFERENCES messages ON DELETE CASCADE, name TEXT, PRIMARY KEY(id,name));
+        CREATE TABLE IF NOT EXISTS report_origins(
+            id INTEGER REFERENCES messages ON DELETE CASCADE, ip TEXT, PRIMARY KEY(id,ip));
         CREATE TABLE IF NOT EXISTS song_reports(
             key TEXT, title TEXT, artist TEXT, ip TEXT, stamp REAL, PRIMARY KEY(key,ip));
         CREATE TABLE IF NOT EXISTS blocked(key TEXT PRIMARY KEY, title TEXT);
@@ -126,6 +141,9 @@ def process(db, route, data, token, ip, rules=RULES):
             return 400, {}
         if moderation.check(name.replace("_", " ").replace("-", " "), rules):
             return 400, {}
+        plain = re.sub("[^a-z]", "", moderation.normalize(name))
+        if plain == "mod" or any(word in plain for word in RESERVED):
+            return 409, {}
         db.execute("DELETE FROM registrations WHERE stamp<=?", (now-3600,))
         if db.execute("SELECT count(*) FROM registrations WHERE ip=?", (ip,)).fetchone()[0] >= 3:
             return 429, {}
@@ -182,11 +200,12 @@ def process(db, route, data, token, ip, rules=RULES):
         if not db.execute("SELECT 1 FROM messages WHERE id=?", (mid,)).fetchone():
             return 404, {}
         db.execute("INSERT OR IGNORE INTO reports VALUES(?,?)", (mid, name))
+        db.execute("INSERT OR IGNORE INTO report_origins VALUES(?,?)", (mid, ip))
         return 200, {}
     after = data["after"]
     order = "DESC" if data.get("latest") else "ASC"
     rows = db.execute("""SELECT id,name,level,text FROM messages WHERE id>?
-        AND (SELECT count(*) FROM reports WHERE reports.id=messages.id)<3
+        AND (SELECT count(*) FROM report_origins o WHERE o.id=messages.id)<3
         ORDER BY id """ + order + " LIMIT 50", (after,)).fetchall()
     if data.get("latest"):
         rows.reverse()
@@ -240,6 +259,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.allow(self.client_ip()):
             return 429, {}
         route = self.path
+        key = self.server.app_key()
+        if key and self.command != "GET" and not secrets.compare_digest(
+                self.headers.get("X-JuiceBox-App", "").encode("latin-1", "replace"), key):
+            return 403, {}
         if self.command == "GET" and route == "/blocked" and not size:
             data = {}
         elif self.command == "GET":
@@ -274,8 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.trust_proxy and ip == "127.0.0.1":
             forwarded = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
             if forwarded:
-                return forwarded[:64]
-        return ip
+                return subnet(forwarded[:64])
+        return subnet(ip)
 
     def do_GET(self):
         try:
@@ -336,6 +359,14 @@ class Server(ThreadingHTTPServer):
                 start, count = now, 0
             self.hits[ip] = (start, count + 1)
             return count < MAX_REQUESTS
+
+    def app_key(self):
+        """app_key.txt neben der Datenbank: dann duerfen nur Apps mit diesem Schluessel schreiben."""
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(self.path)), "app_key.txt"), "rb") as file:
+                return file.read(200).strip()
+        except FileNotFoundError:
+            return b""
 
     def rules(self):
         """words.txt neben der Datenbank wirkt ohne Neustart."""

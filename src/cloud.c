@@ -13,6 +13,8 @@
 #else
 #define KZ_SERVER_LEN 0
 #define KZ_SERVER_BYTES 0
+#define KZ_APPKEY_LEN 0
+#define KZ_APPKEY_BYTES 0
 #endif
 
 #define BLOCK_MAX 2000
@@ -21,6 +23,17 @@
 #else
 #define SERVER_FILE "/data/juicebox/chat_server.txt"
 #endif
+
+int cloud_app_key(char *out, size_t cap)
+{
+    static const unsigned char hidden[] = {KZ_APPKEY_BYTES};
+    if (!cap) return 0;
+    out[0] = 0;
+    if (KZ_APPKEY_LEN <= 0 || (size_t)KZ_APPKEY_LEN >= cap) return 0;
+    for (int i = 0; i < KZ_APPKEY_LEN; i++) out[i] = (char)(hidden[i] ^ (0xC3 + i*11));
+    out[KZ_APPKEY_LEN] = 0;
+    return 1;
+}
 
 int cloud_origin(char *out, size_t cap)
 {

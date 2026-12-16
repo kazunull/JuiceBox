@@ -1,6 +1,7 @@
 import http.client
 import io
 import json
+import pathlib
 import sqlite3
 import tempfile
 import threading
@@ -130,10 +131,14 @@ class ChatTest(unittest.TestCase):
 
     def test_moderation(self):
         self.send()
-        for token in (self.token, self.token, self.register("Two")):
-            self.call("/report", {"id":1}, token)
+        self.server.trust_proxy = True
+        def report(token, origin):
+            self.call("/report", {"id":1}, token, headers={"X-Forwarded-For": origin})
+        two = self.register("Two")
+        for token, origin in ((self.token, "10.0.0.1"), (self.token, "10.0.0.1"), (two, "10.0.0.2")):
+            report(token, origin)
         self.assertEqual(len(self.messages()), 1)
-        self.call("/report", {"id":1}, self.register("Three"))
+        report(self.register("Three"), "10.0.0.3")
         self.assertFalse(self.messages())
         self.assertIn('[1, "Fox", 3', self.admin("--reports"))
         self.admin("--delete","1")
@@ -194,6 +199,31 @@ class ChatTest(unittest.TestCase):
         self.server.hits.clear()
         with patch.object(chat, "MAX_SIGNUPS", 1):
             self.register("Another", status=429)
+
+    def test_takeover_protection(self):
+        for name in ("Admin", "xAdm1n", "MOD", "Kazu_Null", "System-1"):
+            self.register(name, status=409)
+        with patch.object(chat, "MAX_SIGNUPS", 99):
+            mid = self.send("Hallo zusammen")["id"]
+            self.server.trust_proxy = True
+            tokens = []
+            for n, name in enumerate(("Uno", "Duo", "Tre")):
+                tokens.append(self.call("/register", {"name": name},
+                                        headers={"X-Forwarded-For": "10.0.0.1"})["token"])
+            for token in tokens:                     # ein Anschluss, drei Konten
+                self.call("/report", {"id": mid}, token, headers={"X-Forwarded-For": "10.0.0.1"})
+            self.assertEqual(len(self.messages()), 1)
+            for n, token in enumerate(tokens[:2]):   # zwei weitere Anschluesse
+                self.call("/report", {"id": mid}, token, headers={"X-Forwarded-For": f"10.0.1.{n}"})
+            self.assertEqual(self.messages(), [])
+
+    def test_app_key(self):
+        key = pathlib.Path(self.path).with_name("app_key.txt")
+        key.write_text("geheim\n")
+        self.call("/register", {"name": "Intruder"}, status=403)
+        self.send(status=403)
+        self.call("/register", {"name": "Player"}, headers={"X-JuiceBox-App": "geheim"})
+        self.messages()
 
     def test_history(self):
         with closing(sqlite3.connect(self.path)) as db, db:

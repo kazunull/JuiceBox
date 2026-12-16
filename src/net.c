@@ -20,6 +20,9 @@
 
 #include "net.h"
 #include "chat_net.h"
+#ifndef KZ_BGM_MODULE
+#include "cloud.h"
+#endif
 #include <orbis/libkernel.h>
 #include "log.h"
 #include "music_api.h"
@@ -341,6 +344,11 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     sceHttpSetAutoRedirect(s.req,0);
     if (sceHttpGetAutoRedirect(s.req,&redirect)<0 || redirect) goto done;
     if (body && sceHttpAddRequestHeader(s.req,"Content-Type","application/json",NET_HEADER_OVERWRITE)<0) goto done;
+#ifndef KZ_BGM_MODULE
+    char app_key[80];
+    if (body && cloud_app_key(app_key,sizeof(app_key)) &&
+        sceHttpAddRequestHeader(s.req,"X-JuiceBox-App",app_key,NET_HEADER_OVERWRITE)<0) goto done;
+#endif
     if (*token) {
         if (strlen(token)!=64 || strspn(token,"0123456789abcdef")!=64) goto done;
         snprintf(auth,sizeof(auth),"Bearer %s",token);

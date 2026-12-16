@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 /* Eigener vServer: Adresse, Song-Meldungen, Sperrliste und der Schutz der Kontodatei. */
+int  cloud_app_key(char *out, size_t cap);     /* 1: Schluessel des offiziellen Builds */
 int  cloud_origin(char *out, size_t cap);       /* 1: Serveradresse vorhanden */
 void cloud_tick(void);                          /* Hauptschleife: Netzarbeit im Hintergrund */
 void cloud_shutdown(void);
