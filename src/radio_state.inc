@@ -300,7 +300,8 @@ static int fm_move(int item, int dx, int dy)
     while (item >= rows[row+1]) row++;
     if (dy) {
         for (int r = row+dy; r >= 0 && r < (int)(sizeof(rows)/sizeof(rows[0]))-1; r += dy)
-            for (int n = rows[r]; n < rows[r+1]; n++)
+            if (dy < 0 && rows[r] == RF_CHAT) continue;   /* Chat liegt daneben, nicht darueber */
+            else for (int n = rows[r]; n < rows[r+1]; n++)
                 if (fm_focusable(n)) return n;
         if (dy < 0) g.focus = F_NAV;
         else { g.return_focus = F_RADIO; g.mini_sel = 2; g.focus = F_MINI; }
@@ -351,7 +352,7 @@ static void fm_input(int dx, int dy, int enter, int back)
         else if (item == RF_HISTORY) fm_expand(!fm.expanded);
     } else if (dx || dy) {
         fm.menu = 0;
-        item = fm_move(item, dx, dy);
+        if (!(item == RF_CHAT && dy && chat_scroll(dy))) item = fm_move(item, dx, dy);
     }
     fm.focus = item;
     if (enter || back || dx || dy) fm.revision++;

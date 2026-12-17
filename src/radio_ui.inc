@@ -92,6 +92,7 @@ static void fm_row(float x, float y, float w, float h, int item, const UiTexture
 static void draw_radio_tab(void)
 {
     const float x = CONTENT_X, w = CONTENT_R-x, y = 139, h = 263;
+    const float sw = w-262;             /* rechts daneben steht der Chat in voller Hoehe */
     int on = fm_on(), live = ST->radio, still = emblem_reduced_motion();
     int live_mode = fm.station == RADIO_LIVE;
     int queue = live_mode ? !!(*g_radio.next || *g_radio.next_title) : fm.count;
@@ -139,22 +140,22 @@ static void draw_radio_tab(void)
         sx += sw+8;
     }
 
-    ui_round_rect(x, y, w, h, 11, fm_panel);
-    if (on) ui_radio_backdrop(art, x+3, y+8, w-6, h-16,
+    ui_round_rect(x, y, sw, h, 11, fm_panel);
+    if (on) ui_radio_backdrop(art, x+3, y+8, sw-6, h-16,
                               fm_motion(now, fm.changed, still ? 120000 : 240000));
     if (on) {
         float drift = still ? 0 : sinf(time*.27f);
         ui_glow(x+365+14*drift, y+94, 65, 0x57494b23);
-        ui_glow(x+w-98+12*drift, y+121+9*drift, 81,
+        ui_glow(x+sw-98+12*drift, y+121+9*drift, 81,
                 (((cover_hue ? cover_hue : 0x4be09b))<<8)|45);
     }
-    ui_round_outline(x, y, w, h, 11, 1, fm_border);
+    ui_round_outline(x, y, sw, h, 11, 1, fm_border);
     float cy = y+46, ax = x+29;
     int buffering = on && (fm.waiting || ST->buffering || (live && !g_radio.status));
     if (!on) {
         if (art && art->px) ui_texture(art, ax, cy, 200, 200, .4f);
-        ui_text_centered(KZ_TR("Radio aus", "Radio off"), x+(w-256)/2, y+92, 24, fm_dim);
-        fm_button(KZ_TR("999 FM starten", "Start 999 FM"), x+(w-256)/2-68, y+144, 136, RF_ACTION, 1);
+        ui_text_centered(KZ_TR("Radio aus", "Radio off"), x+sw/2, y+92, 24, fm_dim);
+        fm_button(KZ_TR("999 FM starten", "Start 999 FM"), x+sw/2-68, y+144, 136, RF_ACTION, 1);
     } else {
         if (buffering) ui_round_rect(ax, cy, 200, 200, 8, 0x212121ff);
         else {
@@ -169,7 +170,7 @@ static void draw_radio_tab(void)
             ui_round_outline(ax-(cover_size-200)/2, cy-(cover_size-200)/2,
                              cover_size, cover_size, 8, 1, 0x363636ff);
         }
-        float tx = x+267, tw = w-539;
+        float tx = x+257, tw = sw-267;
         double pos = live ? radio_elapsed() : ST->pos, duration = live ? g_radio.duration : ST->dur;
         const char *title = live ? g_radio.ad ? KZ_TR("Werbepause", "Ad break") : g_radio.title : track ? track->title : "";
         ui_text(KZ_TR("JETZT AUF SENDUNG", "NOW ON AIR"), tx, y+31, 11, fm_accent, tw);
@@ -223,9 +224,9 @@ static void draw_radio_tab(void)
             fm_button(KZ_TR("Nicht mehr spielen", "Don't play again"), tx+255, y+191, 141, RF_MORE, 0);
 
     }
-    chat_panel_draw(x+w-256, y+31, 240, 220, fm_has_focus(RF_CHAT));
+    chat_panel_draw(x+w-256, y, 256, 480, fm_has_focus(RF_CHAT));
 
-    float row_y = 414, left = w*.545f, right = w-left-16;
+    float row_y = 414, left = sw*.545f, right = sw-left-16;
     float rx = x+left+16;
     if (on) {
         ui_round_rect(x, row_y, left, 205, 10, fm_panel);
@@ -248,7 +249,7 @@ static void draw_radio_tab(void)
                    next ? next->title : *g_radio.next ? g_radio.next : g_radio.next_title,
                    next ? subtitle : NULL, song ? song->duration : "", !i);
         }
-    } else { rx = x; right = w; }
+    } else { rx = x; right = sw; }
     float expanded = fm_motion(now, fm.expanded_at, still ? 120000 : 200000);
     if (!fm.expanded) expanded = 1-expanded;
     ui_round_rect(rx, row_y, right, 205, 10, fm_panel);

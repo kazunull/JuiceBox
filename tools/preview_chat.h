@@ -99,6 +99,13 @@ static void check_chat(void)
     chat_poll_test("{\"messages\":[{\"id\":1,\"name\":\"Fox\",\"level\":1,\"text\":\"%n%s\\\"\"}]}");
     assert(chat.count==1 && !strcmp(chat.rows[0].text,"%n%s\""));
     chat_poll_test(mock_page);
+    chat.older=1;                                      /* setzt sonst das Zeichnen */
+    handle_input(0,ORBIS_PAD_BUTTON_UP,0);
+    handle_input(0,ORBIS_PAD_BUTTON_UP,0);
+    assert(fm.focus==RF_CHAT && chat.anchor==12);
+    handle_input(0,ORBIS_PAD_BUTTON_DOWN,0);
+    handle_input(0,ORBIS_PAD_BUTTON_DOWN,0);
+    assert(fm.focus==RF_CHAT && !chat.anchor);
     handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);         /* Auswahl */
     assert(chat.selecting);
     handle_input(0,ORBIS_PAD_BUTTON_UP,0);

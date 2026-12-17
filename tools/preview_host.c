@@ -933,6 +933,15 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         chat_enter();
         memset(chat.token, 'a', 64);
         chat.count = 3;
+        if (chat_screen == 22) {                       /* voller Verlauf */
+            static const char *const say[] = {"yo", "This one is on repeat all week", ":world: :world:",
+                                              "Anyone else waiting for the next track on the live radio tonight?"};
+            for (int i = 3; i < 20; i++) {
+                chat.rows[i] = (ChatLine){i+1, 1 + i*3 % 50, "Wave", ""};
+                snprintf(chat.rows[i].text, sizeof(chat.rows[i].text), "%s", say[i%4]);
+            }
+            chat.count = 20;
+        }
         chat.rows[0] = (ChatLine){1, 7, "Nova", "Who is listening right now?"};
         chat.rows[1] = (ChatLine){2, 3, "Skyline", "Me :world: this one goes hard"};
         chat.rows[2] = (ChatLine){3, 10, "Echo_99", "999 forever!"};

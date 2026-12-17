@@ -10,7 +10,7 @@
 [![Downloads](https://img.shields.io/github/downloads/kazunull/JuiceBox/total?style=for-the-badge&color=2bd9b0)](https://github.com/kazunull/JuiceBox/releases)
 ![Platform](https://img.shields.io/badge/platform-PS4%20homebrew-1f6feb?style=for-the-badge)
 ![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE-8957e5?style=for-the-badge)
-[![License](https://img.shields.io/badge/license-source--available-d29922?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-d29922?style=for-the-badge)](LICENSE)
 
 ### [⬇ Download the latest PKG](https://github.com/kazunull/JuiceBox/releases/latest)
 
@@ -84,13 +84,22 @@
 3. Install it with the Package Installer. Delete older test versions first.
 4. Start JuiceBox with an internet connection.
 
+## Build
+
+Requires Windows, the [OpenOrbis toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), LLVM, MSYS2 `make` and Python 3.
+
+1. Copy `sce_module/` and `sce_sys/about/right.sprx` from a toolchain sample into the project folder.
+2. Run `powershell -ExecutionPolicy Bypass -File ps4/build.ps1`. The PKG ends up in `dist/`.
+
 ## Chat rules
 
 Be respectful. No spam, links or personal data. Insults are blocked automatically, repeated violations mute or ban the account. The server stores your nickname and messages; IP addresses are kept temporarily for spam protection (up to 30 days for song reports).
 
 ## License
 
-> **Source-available, not open source.** You may read the code. Modifying, redistributing or reusing it is not permitted without written permission. See [LICENSE](LICENSE).
+Open source under the [GNU GPL v3.0](LICENSE): you may use, change and share the code, as long as your version stays open under the same license and keeps the copyright notice.
+
+The license covers the program code. Artwork, stickers, fonts and third-party components keep their own rights. The official chat server is a separate service and only accepts official builds.
 
 Unofficial fan project, not affiliated with or endorsed by the artist's estate or label. Music, covers and lyrics come from third-party fan services and belong to their respective rights holders.
 

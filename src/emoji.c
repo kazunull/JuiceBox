@@ -90,6 +90,11 @@ const char *emoji_code(int i, int level)
     return i >= 0 && i < EMOJI_COUNT && emojis[i].level <= level ? emojis[i].code : NULL;
 }
 
+void emoji_sized(int i, float x, float y, float size)
+{
+    if (i >= 0 && i < EMOJI_COUNT) ui_emblem_scaled(art(SMALL, i), x, y, size);
+}
+
 void emoji_small(int i, int x, int y) { emoji_small_focus(i, x, y, 0); }
 
 void emoji_small_focus(int i, int x, int y, int focused)
@@ -109,6 +114,11 @@ static int badge_index(int level)
 void badge_small(int level, float x, float y)
 {
     ui_emblem(art(BADGE_SMALL, badge_index(level)), x, y, -1.f);
+}
+
+void badge_sized(int level, float x, float y, float size)
+{
+    ui_emblem_scaled(art(BADGE_SMALL, badge_index(level)), x, y, size);
 }
 
 /* Figtree liegt nur bis 600 vor; 700 entsteht durch um einen Geraetepixel versetztes Doppeldrucken. */

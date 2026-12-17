@@ -30,6 +30,8 @@ static struct {
     int count, selected, mute_count, keyboard;
     int key, shift, registered, selecting;
     unsigned revision;
+    long long anchor;          /* unterste Nachricht beim Zurueckblaettern, 0 = neueste */
+    int older;                 /* oberhalb ist noch etwas verborgen */
     char input[641];
     enum ChatOp pending;
     char body[1401];
@@ -474,12 +476,31 @@ int chat_registered(void)
 int chat_panel_active(void) { return chat.keyboard || chat.selecting; }
 unsigned chat_revision(void) { return revision; }
 
+/* Unterste sichtbare Nachricht; aeltere Anker bleiben an der ersten haengen. */
+static int chat_bottom(void)
+{
+    if (chat.anchor)
+        for (int i=0;i<chat.count;i++) if (chat.rows[i].id>=chat.anchor) return i;
+    return chat.count-1;
+}
+
+int chat_scroll(int delta)
+{
+    if (!*chat.token || !chat.count) return 0;
+    int i=chat_bottom();
+    if (delta<0 ? !chat.older || !i : !chat.anchor) return 0;
+    i+=delta<0 ? -1 : 1;
+    chat.anchor=i>=chat.count-1 ? 0 : chat.rows[i].id;
+    revision++;
+    return 1;
+}
+
 void chat_panel_open(int select)
 {
     revision++;
     if (!*chat.origin || chat.pending) return;
     if (select) {
-        if (*chat.token && chat.count) { chat.selecting=1; chat.selected=chat.count-1; }
+        if (*chat.token && chat.count) { chat.selecting=1; chat.selected=chat_bottom(); }
     } else kb_open(*chat.token ? SEND_TEXT : REGISTER_NAME);
 }
 
@@ -515,9 +536,10 @@ void chat_panel_input(uint32_t pressed, uint32_t repeat)
 static float draw_body(const ChatLine *m, float left, float width, float y, int draw, int px)
 {
     const char *p=m->text;
+    const float icon_size=px+7;
     float x=left, line=px+4;
     for (int i=0;emoji_code(i,m->level);i++)
-        if (strstr(m->text,emoji_code(i,m->level))) line=28;
+        if (strstr(m->text,emoji_code(i,m->level))) line=icon_size;
     float height=line;
     while (*p) {
         int icon=-1;
@@ -529,7 +551,7 @@ static float draw_body(const ChatLine *m, float left, float width, float y, int 
         int n=icon>=0 ? (int)strlen(code) : scalar(p);
         if (!n) break;
         if (icon<0) memcpy(glyph,p,n);
-        float w=icon>=0 ? 28 : ui_text_width(glyph,px);
+        float w=icon>=0 ? icon_size : ui_text_width(glyph,px);
         /* Woerter zusammenhalten, sehr lange an Zeichengrenzen trennen. */
         if (*p==' ' && x>left) {
             float end=x+w;
@@ -546,7 +568,7 @@ static float draw_body(const ChatLine *m, float left, float width, float y, int 
         }
         if (x+w>left+width) { x=left; y+=line; height+=line; }
         if (draw) {
-            if (icon>=0) emoji_small(icon,(int)x+14,(int)(y+line/2));
+            if (icon>=0) emoji_sized(icon,x,y+(line-icon_size)/2,icon_size);
             else ui_text(glyph,x,y+(line-px-4)/2,px,THEME_TEXT,0);
         }
         x+=w;
@@ -568,6 +590,7 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
     ui_text_centered(status,x+w-in-pill/2,y+10,10,*chat.origin ? THEME_ACCENT : THEME_TEXT_DIM);
 
     const float top=y+30, bottom=y+h-40;
+    chat.older=0;
     if (!*chat.origin) ui_text(CT("Chat ist nicht eingerichtet.","Chat is not set up."),x+in,top+8,12,THEME_TEXT_DIM,iw);
     else if (!*chat.token) {
         ui_text(CT("Rede mit beim Radio","Chat along with the radio"),x+in,top+6,14,THEME_TEXT,iw);
@@ -578,26 +601,31 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
         ui_text(CT("Noch ist es ruhig hier.","It is quiet here."),x+in,top+8,12,THEME_TEXT_DIM,iw);
     } else {
         /* von der neuesten (oder gewaehlten) Nachricht nach oben fuellen */
-        int last=chat.selecting ? chat.selected : chat.count-1;
+        int last=chat.selecting ? chat.selected : chat_bottom();
+        int first=last+1;
         float ly=bottom;
-        const float tx=x+in+42, tw=iw-42;
+        const float tx=x+in+30, tw=iw-30;
         for (int i=last;i>=0;i--) {
             const ChatLine *m=&chat.rows[i];
-            float height=14+draw_body(m,tx,tw,0,0,12);
-            if (height<36) height=36;
+            float height=16+draw_body(m,tx,tw,0,0,13);
+            if (height<34) height=34;
             if (ly-height<top) break;
             ly-=height;
+            first=i;
             if (chat.selecting && i==chat.selected)
                 ui_round_rect(x+5,ly-2,w-10,height+2,5,THEME_CARD_SEL);
-            badge_small(m->level,x+in,ly);
+            badge_sized(m->level,x+in,ly+2,24);
             char level[16];
             snprintf(level,sizeof(level),"LVL %d",m->level);
             float lw=ui_text_width(level,10);
-            ui_text(m->name,tx,ly,11,THEME_ACCENT,tw-lw-6);
+            ui_text(m->name,tx,ly,12,THEME_ACCENT,tw-lw-6);
             ui_text_right(level,x+w-in,ly+1,10,THEME_TEXT_DIM);
-            draw_body(m,tx,tw,ly+14,1,12);
+            draw_body(m,tx,tw,ly+16,1,13);
             ly-=5;
         }
+        chat.older=first>0;
+        if (focused && !chat.selecting && (chat.older || chat.anchor))
+            ui_text(CT("Hoch/Runter: Blättern","Up/Down: Scroll"),x+in+74,y+10,10,THEME_TEXT_DIM,iw-130);
     }
 
     const float iy=y+h-36;

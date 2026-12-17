@@ -4,7 +4,7 @@
 # Benoetigt: OO_PS4_TOOLCHAIN, clang, ld.lld (Windows: MSYS2-make + LLVM)
 
 TITLE       := JuiceBox
-VERSION     := 1.00
+VERSION     := 1.01
 TITLE_ID    := KZMU00001
 CONTENT_ID  := IV0000-KZMU00001_00-KAZUMUSIC0000000
 
