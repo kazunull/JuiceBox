@@ -45,7 +45,7 @@ static void close_fd(int fd)
     if (sceNetSocketClose(fd) < 0) kz_log("[party] socket close failed");
 }
 
-int party_address(char host[24], char key[33])
+int party_random_id(char key[33])
 {
     int (*random_bytes)(void *, size_t) = loaded_export("sceRandomGetRandomNumber");
     unsigned char bytes[16] = {0};
@@ -63,6 +63,12 @@ int party_address(char host[24], char key[33])
         return 0;
     }
     for (int i = 0; i < 16; i++) snprintf(key+i*2, 3, "%02x", bytes[i]);
+    return 1;
+}
+
+int party_address(char host[24], char key[33])
+{
+    if (!party_random_id(key)) return 0;
     int (*info)(int32_t, OrbisNetCtlInfo *) = loaded_export("sceNetCtlGetInfo");
     OrbisNetCtlInfo net = {0};
     local = (OrbisNetSockaddr){.len=sizeof(local), .sa_family=ORBIS_NET_AF_INET};

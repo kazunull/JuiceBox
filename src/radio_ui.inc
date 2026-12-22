@@ -39,6 +39,9 @@ static float fm_motion(uint64_t now, uint64_t since, unsigned duration)
     return now > since ? fminf(1, (now-since)/(float)duration) : 0;
 }
 
+/* Radio-Position ist nie exakt genug fuer Wort-fuer-Wort-Karaoke (Netzwerk-Jitter,
+ * Stream-Reconnects): die ganze Zeile zeigen und im richtigen Moment sauber wechseln,
+ * statt an einzelnen Woertern haengen zu bleiben. */
 static void fm_lyric(double pos, float x, float y, float w, int still)
 {
     if (fm_line < 0) return;
@@ -46,20 +49,7 @@ static void fm_lyric(double pos, float x, float y, float w, int still)
     double ms = pos*1000;
     float alpha = fm_lyrics.synced ? fminf(1, fmaxf(0, (ms-line->start)/(still ? 120 : 180))) : 1;
     unsigned opacity = (unsigned)(255*alpha);
-    ui_text(line->text, x, y, 16, 0x9e9e9e00|opacity, w);
-    if (!line->words || ui_text_width(line->text, 16) > w) return;
-    unsigned end = 0;
-    for (unsigned i = 0; i < line->words; i++) {
-        const NpWord *word = &fm_lyrics.words[line->word+i];
-        if (word->start > ms) break;
-        end = word->to;
-    }
-    if (end && end < sizeof(line->text)) {
-        char prefix[sizeof(line->text)];
-        memcpy(prefix, line->text, end);
-        prefix[end] = 0;
-        ui_text(prefix, x, y, 16, 0x4be09b00|opacity, w);
-    }
+    ui_text(line->text, x, y, 16, 0x4be09b00|opacity, w);
 }
 
 static void fm_cover(const UiTexture *cover, float x, float y, float size)

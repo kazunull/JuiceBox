@@ -4,14 +4,16 @@
 # Benoetigt: OO_PS4_TOOLCHAIN, clang, ld.lld (Windows: MSYS2-make + LLVM)
 
 TITLE       := JuiceBox
-VERSION     := 1.01
+# Format N.NN: param.sfo APP_VER/VERSION verlangen NN.NN.
+VERSION     := 1.03
 TITLE_ID    := KZMU00001
 CONTENT_ID  := IV0000-KZMU00001_00-KAZUMUSIC0000000
 
 # Grafik: sceVideoOut + Software-Renderer (kein Piglet/GLES2, keine Shader).
 LIBS        := -lc -lkernel -lm \
                -lSceSysmodule -lSceSystemService -lSceUserService -lScePad \
-               -lSceVideoOut -lSceAudioOut -lSceNet -lSceSsl -lSceHttp -lSceImeDialog
+               -lSceVideoOut -lSceAudioOut -lSceNet -lSceSsl -lSceHttp -lSceImeDialog \
+               -lSceMusicCoreServerClientJsEx
 
 EMPTY       :=
 BACKSLASH   := \$(EMPTY)
@@ -81,15 +83,18 @@ preview:
 $(CONTENT_ID).pkg: pkg.gp4
 	$(TOOLBIN)/PkgTool.Core$(EXE) pkg_build $< .
 
-pkg.gp4: eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png $(LIBMODULES) $(ASSETS)
+pkg.gp4: eboot.bin eboot2.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png $(LIBMODULES) $(ASSETS)
 	$(TOOLBIN)/create-gp4$(EXE) -out $@ --content-id=$(CONTENT_ID) --files "$^"
+
+eboot2.bin:
+	powershell -NoProfile -ExecutionPolicy Bypass -File ps4/build_companion.ps1
 
 sce_sys/param.sfo: Makefile
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_new $@
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ APP_TYPE --type Integer --maxsize 4 --value 1
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ APP_VER --type Utf8 --maxsize 8 --value '0$(VERSION)'
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ ATTRIBUTE --type Integer --maxsize 4 --value 0
-	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gde'
+	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gdn'
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
 	$(TOOLBIN)/PkgTool.Core$(EXE) sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0
@@ -101,7 +106,7 @@ eboot.bin: $(OBJS) Makefile
 	$(LD) $(OBJS) -o $(INTDIR)/kazumusic.elf $(LDFLAGS)
 	$(TOOLBIN)/create-fself$(EXE) -in=$(INTDIR)/kazumusic.elf -out=$(INTDIR)/kazumusic.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
-$(INTDIR)/main.o $(INTDIR)/remote.o: Makefile
+$(INTDIR)/main.o $(INTDIR)/remote.o $(INTDIR)/net.o: Makefile
 
 $(INTDIR)/%.o: $(SRCDIR)/%.c $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*.inc) | $(INTDIR)
 	$(CC) $(CFLAGS) -o $@ $<
@@ -128,4 +133,4 @@ $(INTDIR):
 	mkdir -p $(INTDIR)
 
 clean:
-	rm -rf $(INTDIR) eboot.bin $(BGM_PRX) pkg.gp4 sce_sys/param.sfo $(CONTENT_ID).pkg
+	rm -rf $(INTDIR) eboot.bin eboot2.bin $(BGM_PRX) pkg.gp4 sce_sys/param.sfo $(CONTENT_ID).pkg

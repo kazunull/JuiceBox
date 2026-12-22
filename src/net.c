@@ -22,11 +22,16 @@
 #include "chat_net.h"
 #ifndef KZ_BGM_MODULE
 #include "cloud.h"
+#include "party_server.h"
+#include <errno.h>
+#include <unistd.h>
+#include <fcntl.h>
 #endif
 #include <orbis/libkernel.h>
 #include "log.h"
 #include "music_api.h"
 #include "radio.h"
+#include "update.h"
 
 #define NET_USER_AGENT       "JuiceBox (PlayStation 4)"
 #define NET_POOL_SIZE        (32 * 1024)
@@ -284,7 +289,7 @@ static int net_url_allowed(const char *url, const char *target, int64_t range_st
                !strstr(url, "/../");
     if (!strcmp(url, RADIO_STREAM_URL) || !strcmp(url, RADIO_LIVE_URL))
         return !body && range_start == 0 && !strcmp(url, target);
-    if (!strcmp(url, MUSIC_LIST_URL))
+    if (!strcmp(url, MUSIC_LIST_URL) || !strcmp(url, UPDATE_URL))
         return !body && range_start == 0 && !strcmp(url, target);
     int cover = !strncmp(url, MUSIC_COVER_URL, sizeof(MUSIC_COVER_URL) - 1);
     if (cover || !strncmp(url, MUSIC_AUDIO_URL, sizeof(MUSIC_AUDIO_URL) - 1)) {
@@ -318,6 +323,36 @@ void net_chat_cancel(void)
     pthread_mutex_unlock(&chat_lock);
 }
 
+#ifndef KZ_BGM_MODULE
+static pthread_mutex_t install_lock = PTHREAD_MUTEX_INITIALIZER;
+static char installation[33];
+
+static int installation_ready(void)
+{
+    const char *path = "/data/juicebox/installation.id";
+    char id[33] = {0};
+    pthread_mutex_lock(&install_lock);
+    if (!installation[0]) {
+        FILE *f = fopen(path,"rb");
+        if (f) {
+            if (fread(id,1,33,f)==32 && strspn(id,"0123456789abcdef")==32)
+                memcpy(installation,id,33);
+            fclose(f);
+        } else if (errno==ENOENT && party_random_id(id)) {
+            int fd = open("/data/juicebox/installation.tmp",O_WRONLY|O_CREAT|O_TRUNC,0600);
+            if (fd>=0) {
+                int ok = write(fd,id,32)==32 && fsync(fd)==0;
+                if (close(fd)==0 && ok && rename("/data/juicebox/installation.tmp",path)==0)
+                    memcpy(installation,id,33);
+            }
+        }
+    }
+    int ok = installation[0]!=0;
+    pthread_mutex_unlock(&install_lock);
+    return ok;
+}
+#endif
+
 int net_chat(const char *origin, const char *path, const char *token, const char *body,
              char *out, size_t cap)
 {
@@ -325,7 +360,7 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     NetStream s = {0};
     int status = 0, redirect = 1;
     size_t used = 0, len = body ? strlen(body) : 0;
-    const int chat = strcmp(path,"/songreport") && strcmp(path,"/blocked");
+    const int chat = strcmp(path,"/songreport") && strcmp(path,"/blocked") && strcmp(path,"/access");
     int n = snprintf(url,sizeof(url),"%s%s",origin,path);
     if (!s_inited || n<0 || n>=sizeof(url) || len>1400 || cap<2 ||
         !net_url_allowed(url,url,0,body,origin)) return 0;
@@ -344,7 +379,9 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     sceHttpSetAutoRedirect(s.req,0);
     if (sceHttpGetAutoRedirect(s.req,&redirect)<0 || redirect) goto done;
     if (body && sceHttpAddRequestHeader(s.req,"Content-Type","application/json",NET_HEADER_OVERWRITE)<0) goto done;
+    if (sceHttpAddRequestHeader(s.req,"X-JuiceBox-Version",KZ_VERSION,NET_HEADER_OVERWRITE)<0) goto done;
 #ifndef KZ_BGM_MODULE
+    if (!installation_ready() || sceHttpAddRequestHeader(s.req,"X-JuiceBox-Installation",installation,NET_HEADER_OVERWRITE)<0) goto done;
     char app_key[80];
     if (body && cloud_app_key(app_key,sizeof(app_key)) &&
         sceHttpAddRequestHeader(s.req,"X-JuiceBox-App",app_key,NET_HEADER_OVERWRITE)<0) goto done;

@@ -83,6 +83,7 @@ void ui_draw_miniplayer(const UiTexture *cover, const char *title, const char *s
                         int playing, double pos, double dur, int is_radio,
                         int shuffle, int repeat, int selected, int liked);
 void ui_draw_footer(const char *hints, const char *extra);
+void ui_key_hints(const char *hints, float x, float y, float right);   /* "L1  Text   O  Text" mit Tastensymbolen */
 /* Kleine Statuszeile unten in der Sidebar. state: 1 aktiv, 0 Hinweis, 2 startet */
 void ui_draw_sidebar_status(const char *label, int state);
 void ui_album_cover(UiTexture *t, float x, float y, float size, float opacity);

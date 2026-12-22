@@ -8,6 +8,8 @@ Push-Location $root
 try {
     & python "$root/tools/server_secret.py"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root/ps4/build_companion.ps1"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & $make -j4 all
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $pkg = 'IV0000-KZMU00001_00-KAZUMUSIC0000000.pkg'
@@ -19,7 +21,7 @@ try {
     $report
     & "$PSScriptRoot/verify.ps1" $pkg
     $hash = (Get-FileHash -LiteralPath $pkg).Hash
-    $version = (Select-String -Path Makefile -Pattern '^VERSION\s*:=\s*([0-9.]+)').Matches[0].Groups[1].Value
+    $version = (Select-String -Path Makefile -Pattern '^VERSION\s*:=\s*([0-9.A-Za-z]+)').Matches[0].Groups[1].Value
     $null = New-Item -ItemType Directory -Force dist
     foreach ($name in @("JuiceBox-$version.pkg", 'JuiceBox.pkg')) {
         $dest = Join-Path (Join-Path $root 'dist') $name

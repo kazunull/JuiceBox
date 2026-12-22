@@ -192,7 +192,8 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
     X(S_SET_REMOVE_BG,   "Hintergrund-Plugin entfernen",   "Remove background plugin") \
     X(S_SET_LANGUAGE,    "Sprache:  Deutsch",              "Language:  English") \
     X(S_SET_REPORT,      "Diagnosebericht speichern",      "Save diagnostic report") \
-    X(S_SET_BG_INFO,     "Hintergrund: aus (Sicherheit)",  "Background: off (safety)") \
+    X(S_SET_BG_INFO,     "Hintergrund (Media Player): aus", "Background (Media Player): off") \
+    X(S_SET_BG_ON,       "Hintergrund (Media Player): an",  "Background (Media Player): on") \
     X(S_REPORT_SAVED,    "Bericht gespeichert: %s",        "Report saved: %s") \
     X(S_REPORT_FAILED,   "Bericht konnte nicht gespeichert werden", "Could not save report") \
     X(S_TRACKS_IN_CAT,   "Tracks im Katalog: %d%s",        "Tracks in catalog: %d%s") \
@@ -211,7 +212,8 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
     X(S_T_BG_INSTALLED,  "Plugin eingetragen. JuiceBox schließen und erneut öffnen.", "Plugin registered. Close and reopen JuiceBox.") \
     X(S_T_BG_REMOVED,    "Plugin entfernt",                     "Plugin removed") \
     X(S_T_BG_FAILED,     "Plugin-Installation fehlgeschlagen",   "Plugin install failed") \
-    X(S_T_BG_INFO,       "Hintergrund ist deaktiviert - schützt die Konsole vor dem Einfrieren.", "Background is disabled - protects the console from freezing.") \
+    X(S_T_BG_INFO,       "Hintergrund (Media Player) aus", "Background (Media Player) off") \
+    X(S_T_BG_ON,         "An. In der PS4-Mediathek unter Netzwerk-Server \"JuiceBox\" wählen - ungetestet.", "On. In the PS4 Media Player, under network servers, choose \"JuiceBox\" - unconfirmed.") \
     X(S_T_CAT_UPDATED,   "Katalog aktualisiert",           "Catalog updated") \
     X(S_T_CAT_FAILED,    "Katalog konnte nicht geladen werden", "Could not load the catalog") \
     X(S_T_BG_ACTIVE,     "Wiedergabe-Plugin antwortet", "Playback plugin is responding") \

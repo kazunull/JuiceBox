@@ -5,6 +5,8 @@ void chat_enter(void);
 void chat_leave(void);
 void chat_tick(int open);
 void chat_shutdown(void);
+/* 1 permitted or server unreachable, 0 awaiting server reply, -1 permanently banned. */
+int chat_app_access(void);
 void chat_panel_draw(float x, float y, float w, float h, int focused);
 void chat_overlay_draw(void);
 void chat_panel_open(int select);

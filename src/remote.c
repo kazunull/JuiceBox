@@ -45,6 +45,9 @@ static int          s_local_engine = 0;
 static int          s_installed = 0;        /* Plugin in plugins.ini eingetragen */
 static int          s_plugin_current = 0;
 static int          s_queue_written = 0;
+static int          s_customcore = 0;       /* CustomMusicCore-Companion nutzen */
+
+void remote_enable_customcore(void) { s_customcore = 1; }
 
 static int copy_file(const char *src, const char *dst, int executable);
 static int remote_plugin_matches_package(void);
@@ -227,12 +230,12 @@ int remote_init(void)
     s_st.volume = 32768;
 
     /* SICHERHEITSMODUS: Das Laden des Plugins in einen System-Prozess (SceShellCore)
-     * hat die PS4 zum Haengen gebracht und die App beim Start abstuerzen lassen.
-     * Die App laedt daher nichts in einen Fremdprozess und entfernt eine
-     * bestehende Plugin-Registrierung, damit die Konsole nach einem Neustart
-     * stabil bleibt. Wiedergabe laeuft in der App (Vordergrund).
-     * (void)-Casts: die Worker-Erkennung wird im Sicherheitsmodus nicht genutzt. */
-    (void)st; (void)&find_ready_worker; (void)&worker_starting; (void)&adopt_shell;
+     * hat die PS4 zum Haengen gebracht. Die App laedt daher nichts in einen
+     * Fremdprozess und entfernt eine bestehende Plugin-Registrierung.
+     * AUSNAHME: Der CustomMusicCore-Companion (eboot2.bin) ist KEIN Plugin im
+     * System-Prozess, sondern ein eigener Prozess vom Audio-Server -> fuer ihn ist
+     * die Worker-Uebernahme wieder erlaubt. */
+    (void)st; (void)&worker_starting;
     if (remote_plugin_installed() || plugin_enabled_in("[SceShellCore]") ||
         plugin_enabled_in("[" BGM_INI_SECTION "]")) {
         remote_uninstall_plugin();
@@ -241,6 +244,13 @@ int remote_init(void)
     s_installed = 0;
     s_plugin_current = 0;
     start_local();
+    if (s_customcore) {
+        EngineStatus wst;
+        if (find_ready_worker(&wst)) {
+            kz_log("[remote] CustomCore-Companion gefunden, uebernehme");
+            adopt_shell(&wst);
+        }
+    }
     return s_mode;
 }
 
@@ -328,9 +338,20 @@ static int start_app_plugin(void)
 
 void remote_tick(void)
 {
-    /* Sicherheitsmodus: nur lokale Wiedergabe, keine Worker-Uebernahme. */
-    (void)&restore_playback; (void)&start_app_plugin;
+    (void)&start_app_plugin;
     if (s_mode == REMOTE_LOCAL) {
+        /* CustomCore-Companion uebernehmen, sobald er bereit ist (startet 1-2 s
+           nach dem "start"-Event des Audio-Servers). */
+        if (s_customcore) {
+            EngineStatus wst;
+            if (find_ready_worker(&wst)) {
+                kz_log("[remote] CustomCore-Companion bereit, uebernehme Wiedergabe");
+                EngineStatus last = s_st;
+                adopt_shell(&wst);
+                restore_playback(&last);
+                return;
+            }
+        }
         engine_tick();
         engine_get_status(&s_st);
         return;

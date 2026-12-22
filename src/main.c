@@ -49,13 +49,18 @@
 #include "level.h"
 #include "extras.h"
 #include "chat.h"
+#include "dlna.h"
+#include "jb_trace.inc"
 #include "party.h"
 #include "quiz.h"
 #include "music_api.h"
 #include "vault.h"
 #include "radio.h"
 #include "cloud.h"
+#include "update.h"
 #include "profile.h"
+#include "cred_patch.h"
+#include "core.h"
 
 enum { TAB_HOME, TAB_LIBRARY, TAB_ALBUMS, TAB_FAVORITES, TAB_TRACKER, TAB_CHARTS, TAB_RADIO, TAB_SEARCH, TAB_DOWNLOADS, TAB_PLAYER, TAB_EXTRAS, TAB_SETTINGS, TAB_DISCOVER, TAB_COUNT };
 static const StrId k_tab_ids[TAB_COUNT] = { S_TAB_HOME, S_TAB_LIBRARY, S_TAB_ALBUMS, S_TAB_FAVORITES, S_TAB_TRACKER, S_TAB_CHARTS, S_TAB_RADIO, S_TAB_SEARCH, S_TAB_DOWNLOADS, S_TAB_PLAYER, S_TAB_EXTRAS, S_TAB_SETTINGS, S_TAB_DISCOVER };
@@ -284,7 +289,7 @@ static void cover_request(const char *path)
 /* App-Zustand                                                         */
 /* ------------------------------------------------------------------ */
 
-#define SETTINGS_ITEMS 6
+#define SETTINGS_ITEMS 7
 
 enum { F_NAV, F_LIST, F_CONTROLS, F_PROGRESS, F_VOLUME, F_LETTERS, F_SETTINGS, F_DOWNLOADS, F_HOME, F_MINI, F_DISCOVER, F_TRACKER, F_CHARTS, F_EXTRAS, F_RADIO, F_FAVORITES,
        F_PROFILE_ICON, F_PROFILE };
@@ -369,6 +374,7 @@ static struct {
 
 static int fm_on(void);
 static double radio_elapsed(void);
+static double radio_lyric_pos(void);
 static int fm_paths(const char **paths);
 static void fm_advance(void);
 static int fm_live_unwanted(void);
@@ -426,6 +432,31 @@ static const VaultSong *home_selection(void)
     if ((f == H_LIST || f == H_PREVIEW) && g.home_sel >= 0 && g.home_sel < g.home_count)
         return g.home_tracks[g.home_sel];
     return NULL;
+}
+
+static unsigned path_tag(const char *path)
+{
+    unsigned hash = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) hash = (hash ^ *p) * 16777619u;
+    return hash;
+}
+
+/* Downloads ohne eigenen Treffer im Cover-Index: ueber die Kennung im Dateinamen den
+ * Katalogtitel suchen, dessen ID oder Albumordner das Cover liefert. */
+static const char *cover_path(const char *path, char by_id[128])
+{
+    char url[768];
+    unsigned tag;
+    if (*path != '/') return path;
+    download_stem(strrchr(path, '/') + 1, &tag);
+    if (!tag || cover_index_lookup(path, url, sizeof(url))) return path;
+    for (int i = 0; i < g_archive_count; i++) {
+        if (path_tag(g_tracks[i].path) != tag) continue;
+        if (!g_tracks[i].vault_id[0]) return g_tracks[i].path;
+        snprintf(by_id, 128, "@id:%s", g_tracks[i].vault_id);
+        return by_id;
+    }
+    return path;
 }
 
 static int visible_paths(const char **paths, char tracker_paths[][128])
@@ -503,7 +534,7 @@ static int visible_paths(const char **paths, char tracker_paths[][128])
                 path = tracker_paths[i-start];
             }
         }
-        paths[i - start] = path;
+        paths[i - start] = cover_path(path, tracker_paths[i - start]);
     }
     return end > start ? end - start : 0;
 }
@@ -738,6 +769,7 @@ static void sync_playing(void)
         snprintf(art, sizeof(art), "@id:%s", track->vault_id);
         path = art;
     }
+    path = cover_path(path, art);
     g_radio_art[0] = 0;
     if (g_radio.status == 1 && g_radio.title[0]) {
         snprintf(g_radio_art, sizeof(g_radio_art), "@radio:%s", g_radio.title);
@@ -791,6 +823,19 @@ static void pad_update(Pad *p, uint32_t *pressed, uint32_t *repeat, uint32_t *he
     if (extras_active() == EXTRA_SPACE && d.connected)
         universe_stick(d.leftStick.x-128, d.leftStick.y-128, sceKernelGetProcessTime());
     uint32_t b = d.buttons;
+    int delay = REPEAT_DELAY, rate = REPEAT_RATE;
+    if (chat_panel_active()) {                      /* Tippen: linker Stick wie Steuerkreuz, schnellere Wiederholung */
+        delay = 11;
+        rate = 3;
+        if (d.connected) {
+            int x = d.leftStick.x - 128, y = d.leftStick.y - 128;
+            /* Loslassen erst deutlich unter der Ausloeseschwelle, sonst prellt der Rand. */
+#define STICK(v, bit) if ((v) > (p->prev & (bit) ? 45 : 75)) b |= (bit)
+            STICK(-x, ORBIS_PAD_BUTTON_LEFT); STICK(x, ORBIS_PAD_BUTTON_RIGHT);
+            STICK(-y, ORBIS_PAD_BUTTON_UP);   STICK(y, ORBIS_PAD_BUTTON_DOWN);
+#undef STICK
+        }
+    }
     *held = b;
     *pressed = b & ~p->prev;
     *repeat = *pressed;
@@ -798,7 +843,7 @@ static void pad_update(Pad *p, uint32_t *pressed, uint32_t *repeat, uint32_t *he
         uint32_t m = 1u << i;
         if (b & m) {
             p->hold[i]++;
-            if (p->hold[i] > REPEAT_DELAY && ((p->hold[i] - REPEAT_DELAY) % REPEAT_RATE) == 0)
+            if (p->hold[i] > delay && ((p->hold[i] - delay) % rate) == 0)
                 *repeat |= m;
         } else {
             p->hold[i] = 0;
@@ -1375,13 +1420,11 @@ static void mini_download(void)
         return;
     }
     char name[161];
-    unsigned hash = 2166136261u;
-    for (const unsigned char *p=(const unsigned char *)t->path; *p; p++) hash = (hash ^ *p)*16777619u;
     snprintf(name, sizeof(name), "%s", t->title);
     for (unsigned char *p=(unsigned char *)name; *p; p++)
         if (*p < 32 || strchr("/\\:*?\"<>|", *p)) *p = '_';
     snprintf(transfer.path, sizeof(transfer.path), "%s/%s [%08x]%s", download_target_dir(),
-             name[0] && name[0]!='.' ? name : "Song", hash, strrchr(t->path,'.'));
+             name[0] && name[0]!='.' ? name : "Song", path_tag(t->path), strrchr(t->path,'.'));
     music_file_url(t->path, transfer.url, sizeof(transfer.url), MUSIC_AUDIO);
     transfer.done = 0;
     transfer.running = kz_thread_start(&transfer.tid, save_audio, NULL, KZ_THREAD_STACK, 0) == 0;
@@ -1744,9 +1787,11 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
             case 1: set_tab(TAB_DOWNLOADS, 0); break;
             case 2: remote_send("stop"); toast(T(S_T_STOPPED)); break;
             case 3:
-                /* Hintergrund-Wiedergabe ist aus Sicherheitsgruenden deaktiviert
-                 * (Laden in einen System-Prozess fror die Konsole ein). */
-                toast(T(S_T_BG_INFO));
+                /* Nicht der alte Weg (Plugin in einen Systemprozess, hat die Konsole
+                 * eingefroren): nur eine Ankuendigung im Heimnetz (DLNA), Sonys eigener
+                 * Media Player spielt ab. Siehe include/dlna.h. Ungetestet. */
+                dlna_set_enabled(!dlna_enabled());
+                toast(dlna_enabled() ? T(S_T_BG_ON) : T(S_T_BG_INFO));
                 break;
             case 4:
                 i18n_set(i18n_lang() == LANG_DE ? LANG_EN : LANG_DE);
@@ -1760,6 +1805,7 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
                 } else toast(T(S_REPORT_FAILED));
                 break;
             }
+            case 6: update_check(); toast(KZ_TR("Suche nach Updates ...", "Checking for updates ...")); break;
             }
         }
         if (LEFT || CIRCLE) g.focus = F_NAV;
@@ -1937,6 +1983,31 @@ static void record_art(float cx, float cy, float r)
 /* Die Senderdaten kommen nur alle 5 s: dazwischen die Spielzeit fluessig weiterzaehlen. */
 /* Timestamp station updates on the PCM clock. Do not advance while waiting on HTTP. */
 static double radio_pos;
+/* Lyrics laufen auf der Systemuhr: Position = Uhr + Versatz. Einzelne Serverangaben liegen bis
+ * zu 1,8 s daneben (gemessen gegen den Ton), deshalb gilt der Median der letzten neun. */
+static double lyric_offset[9], lyric_now;
+static int lyric_n;
+
+static double lyric_median(void)
+{
+    double v[9];
+    int n = lyric_n < 9 ? lyric_n : 9;
+    for (int i = 0; i < n; i++) {
+        int j = i;
+        for (; j && v[j-1] > lyric_offset[i]; j--) v[j] = v[j-1];
+        v[j] = lyric_offset[i];
+    }
+    return n & 1 ? v[n/2] : (v[n/2-1] + v[n/2]) / 2;
+}
+
+static void lyric_sample(double target)
+{
+    double offset = target - lyric_now;
+    if (lyric_n && fabs(offset - lyric_median()) > 3) lyric_n = 0;   /* gesprungen: neu einmessen */
+    lyric_offset[lyric_n % 9] = offset;
+    if (++lyric_n == 18) lyric_n = 9;
+}
+
 static void radio_sync(const RadioInfo *station, uint64_t now)
 {
     static double anchor, pcm;
@@ -1947,8 +2018,27 @@ static void radio_sync(const RadioInfo *station, uint64_t now)
     double target = station->elapsed + age - (live ? ST->lag_ms / 1000.0 : 0);
     int change = strcmp(station->title, g_radio.title) || strcmp(station->id, g_radio.id) ||
                  station->ad != g_radio.ad;
-    if (live && ST->buffering && g_radio.status == 1) { stalled = 1; return; }
+    /* Puffert die Wiedergabe (wie radio_pos unten): Lyrics anhalten, danach dort weiter. */
+    if (live && ST->buffering && g_radio.status == 1) {
+        for (int i = 0; i < 9; i++) lyric_offset[i] -= now / 1e6 - lyric_now;
+        lyric_now = now / 1e6;
+        stalled = 1;
+        return;
+    }
+    lyric_now = now / 1e6;
     if (stalled) { listening = 0; stalled = 0; }
+    /* Vor Ansagen meldet der Sender den naechsten Titel schon mit der weiterlaufenden Zeit des
+     * alten. Bis die Zeit neu beginnt (hoechstens 30 s), bleibt der alte Titel stehen. */
+    static uint64_t early;
+    int ahead = live && listening && change && !station->ad && !g_radio.ad && station->status == 1 &&
+                g_radio.status == 1 && radio_pos > 5 && fabs(target - (anchor + ST->pos - pcm)) < 3;
+    if (!ahead) early = 0;
+    else if (!early) early = now;
+    if (ahead && now - early < 30000000) {
+        radio_pos = anchor + ST->pos - pcm;
+        if (radio_pos > g_radio.duration) radio_pos = g_radio.duration;
+        return;
+    }
     if (live && listening && change && station->status == 1 && station->duration > 0 &&
         target < 0 && g_radio.status == 1) {
         radio_pos = anchor + ST->pos - pcm;
@@ -1960,6 +2050,9 @@ static void radio_sync(const RadioInfo *station, uint64_t now)
                      prediction + error * (error > 0 ? 0.25 : 0.08) : target;
             pcm = ST->pos;
         }
+        /* Erst hier: vorher laeuft hoerbar noch der alte Titel, sein Anker gilt weiter. */
+        if (change || !station->sampled_at) lyric_n = 0;
+        if (station->sampled_at && station->sampled_at != g_radio.sampled_at) lyric_sample(target);
         g_radio = *station;
         radio_pos = anchor + ST->pos - pcm;
     }
@@ -1971,6 +2064,13 @@ static void radio_sync(const RadioInfo *station, uint64_t now)
 static double radio_elapsed(void)
 {
     return radio_pos;
+}
+
+static double radio_lyric_pos(void)
+{
+    if (!lyric_n) return radio_pos;
+    double pos = lyric_median() + lyric_now;
+    return pos < 0 ? 0 : pos;
 }
 
 #include "radio_ui.inc"
@@ -2135,9 +2235,12 @@ static void draw_settings_tab(void)
     float x = CONTENT_X, w = 465;
     draw_header(T(S_TAB_SETTINGS), NULL);
 
+    char update[64];
+    snprintf(update, sizeof(update), *update_version() ? KZ_TR("Update verfügbar: JuiceBox %s", "Update available: JuiceBox %s") :
+             KZ_TR("Nach Updates suchen", "Check for updates"), update_version());
     const char *items[SETTINGS_ITEMS] = { T(S_SET_RELOAD_CAT), T(S_TAB_DOWNLOADS), T(S_SET_STOP),
-                                          T(S_SET_BG_INFO),
-                                          T(S_SET_LANGUAGE), T(S_SET_REPORT) };
+                                          dlna_enabled() ? T(S_SET_BG_ON) : T(S_SET_BG_INFO),
+                                          T(S_SET_LANGUAGE), T(S_SET_REPORT), update };
     for (int i = 0; i < SETTINGS_ITEMS; i++) {
         float y = 145 + i * 66;
         int on = (i == g.settings_sel);
@@ -2259,7 +2362,7 @@ static uint64_t frame_signature(void)
          (g.tab == TAB_EXTRAS && !emblem_reduced_motion())) ? (int64_t)anim+1 : 0,
         g.playing, ST->shuffle, ST->repeat, g.letter, g.filter_sel, g.filter_n, g.settings_sel,
         g.cat_error, g.toast_frames > 0, (int64_t)(uintptr_t)g.cover.px, g_track_count,
-        g.browse_sel, g_browse_n, g.saved_sel, g.saved_count, g.local_queue,
+        g.browse_sel, g_browse_n, g.saved_sel, g.saved_count, g.local_queue, update_version()[0],
         export_status().state, export_status().copied + export_status().skipped + export_status().failed,
         ST->state, (int64_t)(pos * 2.0), (int64_t)dur, ST->volume,
         ST->buffering, ST->radio, (int64_t)radio_elapsed(), remote_mode(), i18n_lang(), (int64_t)ST->alive / (g.tab == TAB_SETTINGS ? 1 : 1000000),
@@ -2328,6 +2431,14 @@ static int app_in_background(void)
         kz_log("[focus] rc=0x%08X background=%d overlay=%d poll_gap=%llds mode=%d track=%d pos=%.2f",
                (unsigned)rc, bg, overlay, last ? (long long)(now - last) : 0,
                remote_mode(), ST->index, ST->pos);
+    static time_t trace_last;
+    if (rc != prev_rc || bg != prev_bg || overlay != prev_overlay || now<trace_last ||
+        now-trace_last >= 5 || (last && now-last>2)) {
+        JB_EVT("focus","rc=%d bg=%d overlay=%d gap=%lld state=%d radio=%d position=%d",
+               rc,bg,overlay,last?(long long)(now-last):0,(int)ST->state,!!ST->radio,
+               ST->pos>=0 && ST->pos<2147483000.0 ? (int)ST->pos : -1);
+        trace_last=now;
+    }
     prev_rc = rc; prev_bg = bg; prev_overlay = overlay; last = now;
     return bg;
 }
@@ -2360,6 +2471,13 @@ int main(void)
 
     setvbuf(stdout, NULL, _IONBF, 0);
     kz_log_init();
+    /* Optionale System-Credential-Patch + CustomMusicCore-Anmeldung (Hintergrundwiedergabe).
+       Nur aktiv, wenn /data/kazumusic_cred_patch.txt existiert (safe opt-in). */
+    {
+        FILE *cf = fopen("/data/kazumusic_cred_patch.txt", "rb");
+        if (cf) { fclose(cf); if (patch_creds()) { core_register_customcore(); remote_enable_customcore(); } }
+    }
+    jb_trace_start();
     kz_log("[main] JuiceBox %s session start (gde), log=%s", KZ_VERSION, kz_log_path());
     i18n_init();
     pthread_mutex_init(&g_cat_lock, NULL);
@@ -2400,9 +2518,27 @@ int main(void)
 
     int net_ret = net_init();
     kz_log("[main] net_init %d", net_ret);
+    int access;
+    /* Ohne Server-Antwort nicht ewig blockieren: nach kurzer Wartezeit ohne
+     * bestaetigtes Verbot starten, sonst legt ein Netzwerkausfall die App lahm. */
+    uint64_t access_deadline = sceKernelGetProcessTime() + 8000000;
+    while ((access=chat_app_access())==0 && sceKernelGetProcessTime()<access_deadline) {
+        ui_begin_frame(THEME_BG);
+        ui_text_centered("JuiceBox - Kontostatus wird geprueft ...",640,340,20,THEME_TEXT);
+        ui_end_frame();
+        sceKernelUsleep(100000);
+    }
+    if (access<0) {
+        ui_begin_frame(THEME_BG);
+        ui_text_centered("banned perma by mod",640,340,24,THEME_TEXT);
+        ui_end_frame();
+        sceKernelUsleep(3000000);
+        return 0;
+    }
     download_init();
     kz_log("[main] local music=%s", download_target_dir());
     int rmode = remote_init();
+    dlna_set_enabled(dlna_enabled());
     char profile_file[144];
     snprintf(profile_file, sizeof(profile_file), "%s/juicebox-profiles-%08x.dat", KZ_DIR, (unsigned)user_id);
     if (kz_file_size(profile_file) < 0 && !strncmp(kz_log_path(), KZ_LOG_DIR "/", sizeof(KZ_LOG_DIR)))
@@ -2437,6 +2573,15 @@ int main(void)
     int redraw_countdown = 0;
     int last_mode = -1;
     for (;;) {
+        access=chat_app_access();
+        if (access<0) {
+            remote_send("stop");
+            ui_begin_frame(THEME_BG);
+            ui_text_centered("banned perma by mod",640,340,24,THEME_TEXT);
+            ui_end_frame();
+            sceKernelUsleep(3000000);
+            break;
+        }
         if (app_in_background()) {
             leave_modes();
             remote_tick();
@@ -2486,7 +2631,41 @@ int main(void)
             chat_tick(radio_tab);
         }
         if (chat_registered()) toast(KZ_TR("Chat ist aktiv", "Chat is active"));
+        if (dlna_enabled()) {
+            /* Dieselbe Adresse, die die App selbst schon abspielt: wir liefern nur
+             * die Metadaten, keinen eigenen Ton (siehe include/dlna.h). */
+            static char dlna_url[2048];
+            const char *dtitle = "", *dartist = "", *durl = "";
+            if (ST->radio) {
+                /* A late metadata update must not expose the previous file as the station. */
+                if (ST->state != PLAYER_STOPPED) {
+                    int named = *g_radio.title && !g_radio.ad;
+                    dtitle = named ? g_radio.title : "JuiceBox Radio";
+                    dartist = named && *g_radio.artist ? g_radio.artist : "JuiceBox";
+                    durl = RADIO_STREAM_URL;
+                }
+            } else {
+                const ApiTrack *now = now_playing_track();
+                if (now && ST->state != PLAYER_STOPPED && music_track_path(now->path)) {
+                    dtitle = now->title;
+                    dartist = "Juice WRLD";
+                    music_file_url(now->path, dlna_url, sizeof(dlna_url), MUSIC_AUDIO);
+                    durl = dlna_url;
+                }
+            }
+            dlna_now_playing(dtitle, dartist, durl);
+        }
         cloud_tick();
+        update_tick(KZ_VERSION);
+        int update = update_result();
+        if (update == UPDATE_FOUND) {
+            char msg[160];
+            snprintf(msg, sizeof(msg), KZ_TR("Update verfügbar: JuiceBox %s – %s", "Update available: JuiceBox %s – %s"),
+                     update_version(), UPDATE_PAGE);
+            toast(msg);
+            g.toast_frames = 600;                   /* rund zehn Sekunden */
+        } else if (update) toast(update == UPDATE_CURRENT ? KZ_TR("JuiceBox ist aktuell", "JuiceBox is up to date") :
+                                 KZ_TR("Update-Prüfung fehlgeschlagen", "Update check failed"));
         int sent = cloud_report_done();
         if (sent) toast(sent > 0 ? KZ_TR("Als Remix/KI gemeldet, danke", "Reported as remix/AI, thanks")
                                  : KZ_TR("Meldung fehlgeschlagen", "Report failed"));
@@ -2611,6 +2790,7 @@ int main(void)
         }
         const char *tabs[TAB_COUNT];
         for (int i = 0; i < TAB_COUNT; i++) tabs[i] = T(k_tab_ids[i]);
+        if (*update_version()) tabs[TAB_SETTINGS] = KZ_TR("Optionen · Update", "Settings · Update");
         ui_draw_shell(g.tab, g.focus == F_NAV, tabs, TAB_DISCOVER, g.home_all_total);
         ui_draw_profile_icon(g.focus == F_PROFILE || g.focus == F_PROFILE_ICON, profile_active() != 0);
 
@@ -2690,9 +2870,12 @@ present:
         }
     }
 
+    JB_EVT("app_cleanup","step=1");
     leave_modes();
     chat_shutdown();
+    dlna_shutdown();
     cloud_shutdown();
+    update_shutdown();
     /* Wird nie erreicht (PS-Taste beendet die App), der Vollstaendigkeit halber: */
     pthread_mutex_lock(&g_cv_lock);
     g_cv_quit = 1;
@@ -2718,7 +2901,7 @@ present:
     ui_texture_free(&g.cover);
     ui_shutdown();
     net_term();
+    JB_EVT("app_end","step=2");
     return 0;
 }
-
 

@@ -33,6 +33,9 @@ enum { REMOTE_NONE, REMOTE_SHELL, REMOTE_LOCAL, REMOTE_PENDING };
 
 int  remote_init(void);
 int  remote_mode(void);
+/* CustomMusicCore-Companion (eboot2.bin) nutzen: Wiedergabe ueber den BGM-Port,
+   statt lokal im Vordergrund. Vor remote_init() aufrufen. */
+void remote_enable_customcore(void);
 const char *remote_info(void);
 
 /* Befehl senden (printf-Format), z. B. remote_send("play %d", i) */

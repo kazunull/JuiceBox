@@ -63,6 +63,7 @@ static void np_update(const ApiTrack *t,const UiTexture *art,const char *title,d
     np.now=now;
     np.jumped=changed || seek;
     np.paused=ST->state==PLAYER_PAUSED;
+    np.radio=ST->radio;
     np.cover=art;
     np.cover_id=g.playing_cover_id;
     np.title=title;

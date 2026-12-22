@@ -18,7 +18,7 @@ Push-Location $root
 try {
     $null = New-Item -ItemType Directory -Force dist,build/preview
     $units = @('tools/preview_host.c','src/ui.c','src/i18n.c','src/browse.c','src/json_scan.c',
-               'src/radio.c','src/cloud.c','src/tracker.c','src/charts.c','src/lyrics.c','src/extras.c','src/emoji.c','src/qr.c','src/discover.c','src/cover.c','src/vault.c','src/profile.c','src/music_api.c')
+               'src/radio.c','src/cloud.c','src/update.c','src/tracker.c','src/charts.c','src/lyrics.c','src/extras.c','src/emoji.c','src/qr.c','src/discover.c','src/cover.c','src/vault.c','src/profile.c','src/music_api.c')
     $objects = foreach ($source in $units) {
         $object = 'build/preview/' + [IO.Path]::GetFileNameWithoutExtension($source) + '.obj'
         $argsForC = @('-O2','-D_CRT_SECURE_NO_WARNINGS','-DKZ_PREVIEW',
@@ -42,7 +42,7 @@ try {
     if ($LASTEXITCODE) { throw 'Profile preview render failed' }
     & ./build/preview/shot.exe dist/preview_lyrics.png lyrics
     if ($LASTEXITCODE) { throw 'Lyrics preview render failed' }
-    foreach ($mode in 'extras','quiz','dna','level','universe','party','result','chat','stress','radio','radio_on','radio_off','radio_empty','radio_queue','radio_motion','radio_lyrics','radio_chat','favorites','chat_panel','chat_keys') {
+    foreach ($mode in 'extras','quiz','dna','level','universe','party','result','chat','stress','radio','radio_on','radio_off','radio_empty','radio_queue','radio_motion','radio_lyrics','radio_chat','favorites','chat_panel','chat_keys','settings') {
         & ./build/preview/shot.exe "dist/preview_$mode.png" $mode
         if ($LASTEXITCODE) { throw "$mode preview render failed" }
     }

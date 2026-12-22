@@ -3,6 +3,7 @@
 #include <string.h>
 #include <time.h>
 #include <orbis/Pad.h>
+#include <orbis/SystemService.h>
 #include <orbis/libkernel.h>
 #include "chat.h"
 #include "chat_net.h"
@@ -22,13 +23,16 @@
 #define SERVER CHAT_DIR "chat_server.txt"
 #define CT(de,en) (i18n_lang()==LANG_DE ? (de) : (en))
 
-typedef struct { long long id; int level; char name[17], text[641]; } ChatLine;
+typedef struct { long long id, stamp; int level; char name[17], text[641]; } ChatLine;
 enum ChatOp { IDLE, REGISTER_NAME, FETCH, SEND_TEXT, REPORT };
 static struct {
     char origin[272], token[65], muted[50][17];
     ChatLine rows[50];
     int count, selected, mute_count, keyboard;
     int key, shift, registered, selecting;
+    int page, spaced, word;    /* Tastenseite; Leerzeichen kam vom Vorschlag; Beginn des letzten Worts */
+    int suggest_count;
+    char suggest[3][24];
     unsigned revision;
     long long anchor;          /* unterste Nachricht beim Zurueckblaettern, 0 = neueste */
     int older;                 /* oberhalb ist noch etwas verborgen */
@@ -140,7 +144,10 @@ static int parse_chat(void)
             !literal(&p,",\"name\":") || !quoted(&p,m->name,sizeof(m->name),16) ||
             !valid_name(m->name) || !literal(&p,",\"level\":")) return 0;
         long long lv = positive(&p);
-        if (lv<1 || lv>50 || !literal(&p,",\"text\":") ||
+        if (lv<1 || lv>50) return 0;
+        /* Aeltere Server senden keinen Zeitstempel. */
+        m->stamp = literal(&p,",\"stamp\":") ? positive(&p) : 0;
+        if (!literal(&p,",\"text\":") ||
             !quoted(&p,m->text,sizeof(m->text),160) || !*m->text || !literal(&p,"}")) return 0;
         m->level = (int)lv;
         last = m->id;
@@ -174,7 +181,7 @@ static int write_account(const char *origin, const char *token)
     return ok;
 }
 
-static void read_account(void)
+static void read_account(const char *origin, char out[65], int migrate)
 {
     uint8_t blob[16+350];
     FILE *f = fopen(ACCOUNT,"rb");
@@ -190,14 +197,66 @@ static void read_account(void)
     *token++ = 0;
     token[strcspn(token,"\r\n")] = 0;
     text[strcspn(text,"\r")] = 0;
-    if (strcmp(text,chat.origin) || !valid_token(token)) return;
-    strcpy(chat.token,token);
-    if (!sealed) write_account(chat.origin,chat.token);
+    if (strcmp(text,origin) || !valid_token(token)) return;
+    strcpy(out,token);
+    if (!sealed && migrate) write_account(origin,token);
 }
 
 static int save_chat(void)
 {
     return write_account(job.origin,job.token);
+}
+
+/* Access checks run independently of the radio tab and its cancellable requests. */
+static struct {
+    char origin[272], token[65];
+    pthread_t thread;
+    int running, done, status;
+    uint64_t next, last_ok;
+} access_check;
+
+static void *check_access(void *unused)
+{
+    (void)unused;
+    char reply[16];
+    access_check.status=net_chat(access_check.origin,"/access",access_check.token,NULL,reply,sizeof(reply));
+    if (access_check.status==200 && strcmp(reply,"{}")) access_check.status=0;
+    __atomic_store_n(&access_check.done,1,__ATOMIC_RELEASE);
+    return NULL;
+}
+
+static int app_banned;
+/* Eigener Zustand fuer eine zu alte Client-Version: dauerhaft, kein Timeout wie chat.notice,
+ * und unabhaengig von app_banned, da ein anderer Grund (Update noetig statt Sperre). */
+static int app_outdated;
+
+int chat_app_access(void)
+{
+    if (app_banned) return -1;
+    uint64_t now=sceKernelGetProcessTime();
+    if (access_check.running && __atomic_load_n(&access_check.done,__ATOMIC_ACQUIRE)) {
+        pthread_join(access_check.thread,NULL);
+        access_check.running=0;
+        if (access_check.status==423) return -1;
+        if (access_check.status==200 || access_check.status==401)
+            access_check.last_ok=now;
+        access_check.next=now+(access_check.last_ok==now ? 30000000 : 5000000);
+    }
+    if (!access_check.running && now>=access_check.next) {
+        access_check.next=now+5000000;
+        access_check.token[0]=0;
+        if (cloud_origin(access_check.origin,sizeof(access_check.origin)))
+            read_account(access_check.origin,access_check.token,0);
+        if (!access_check.token[0] && chat.token[0] && !strcmp(chat.origin,access_check.origin))
+            strcpy(access_check.token,chat.token);
+        if (access_check.origin[0]) {
+            access_check.done=0;
+            access_check.running=kz_thread_start(&access_check.thread,check_access,NULL,KZ_THREAD_STACK,0)==0;
+        }
+    }
+
+    /* Ohne laufende Anfrage (kein Server, Fehlversuch) gibt es nichts abzuwarten. */
+    return !access_check.running || (access_check.last_ok && now-access_check.last_ok<90000000);
 }
 
 static void *chat_worker(void *arg)
@@ -223,7 +282,7 @@ void chat_enter(void)
 {
     memset(&chat,0,sizeof(chat));
     if (!cloud_origin(chat.origin,sizeof(chat.origin))) return;
-    read_account();
+    read_account(chat.origin,chat.token,1);
 }
 
 int chat_preview(int back, const char **name, const char **text)
@@ -245,6 +304,10 @@ void chat_leave(void)
 
 void chat_shutdown(void)
 {
+    if (access_check.running) {
+        pthread_join(access_check.thread,NULL);
+        access_check.running=0;
+    }
     if (running_chat) {
         net_chat_cancel();
         pthread_join(chat_thread,NULL);
@@ -285,7 +348,8 @@ static void receive_chat(void)
         } else {
             chat_notice(job.op==REPORT ? CT("Gemeldet","Reported") : CT("Gesendet","Sent"));
         }
-    } else if (job.status==409) chat_notice(CT("Name bereits vergeben.","Name already taken."));
+    } else if (job.status==480) {} /* dauerhafter Hinweis kommt aus app_outdated, siehe chat_panel_draw() */
+    else if (job.status==409) chat_notice(CT("Name bereits vergeben.","Name already taken."));
     else if (job.status==429) chat_notice(CT("Limit erreicht. Später erneut versuchen.","Rate limit reached. Try later."));
     else if (job.status==400) chat_notice(CT("Eingabe abgelehnt.","Input rejected."));
     else chat_notice(job.op==FETCH ? CT("Verbindung fehlgeschlagen. Neuer Versuch …","Connection failed. Retrying …")
@@ -295,37 +359,54 @@ static void receive_chat(void)
 static void compose_chat(const char *text);
 
 /* Eigene Bildschirmtastatur: die PS4-Tastatur liess sich hier nicht bedienen. */
-static const char *const kb_de[] = {
-    "1","2","3","4","5","6","7","8","9","0",
+#include "chat_words.inc"
+
+enum { KB_COLS = 10, KB_CHARS = 30, KB_PAGE = KB_CHARS, KB_STICKER, KB_COMMA, KB_SPACE, KB_DOT, KB_ASK, KB_DONE, KB_COUNT };
+enum { PAGE_ABC, PAGE_123, PAGE_STICKER };
+static const char *const kb_de[KB_CHARS] = {
     "q","w","e","r","t","z","u","i","o","p",
-    "a","s","d","f","g","h","j","k","l","ä",
-    "y","x","c","v","b","n","m","ö","ü","ß",
-    ".",",","!","?","-","_",":","'","(",")"};
-static const char *const kb_en[] = {
-    "1","2","3","4","5","6","7","8","9","0",
+    "a","s","d","f","g","h","j","k","l","ß",
+    "y","x","c","v","b","n","m","ä","ö","ü"};
+static const char *const kb_en[KB_CHARS] = {
     "q","w","e","r","t","y","u","i","o","p",
     "a","s","d","f","g","h","j","k","l","'",
-    "z","x","c","v","b","n","m",",",".","?",
-    "!","-","_",":",";","(",")","&","\"","+"};
-#define kb_keys (i18n_lang()==LANG_DE ? kb_de : kb_en)
-enum { KB_COLS = 10, KB_CHARS = 50, KB_SHIFT = KB_CHARS, KB_SPACE, KB_DELETE, KB_DONE, KB_COUNT };
+    "z","x","c","v","b","n","m","!","-",":"};
+static const char *const kb_123[KB_CHARS] = {
+    "1","2","3","4","5","6","7","8","9","0",
+    "!","-","_",":",";","'","\"","(",")","/",
+    "&","+","*","=","#","%","@","<",">","~"};
+#define kb_keys (chat.page==PAGE_123 ? kb_123 : i18n_lang()==LANG_DE ? kb_de : kb_en)
+/* Untere Reihe: Startspalte und Breite in Spalten. */
+static const int kb_low_col[]={0,1,2,3,6,7,8}, kb_low_width[]={1,1,1,3,1,1,2};
+
+static void kb_upper(char *text)
+{
+    unsigned char *c=(unsigned char *)text;
+    if (*c>='a' && *c<='z') *c-=32;
+    else if (c[0]==0xc3 && c[1]>=0xa4 && c[1]<=0xbc) c[1]-=32;   /* ä ö ü, nicht ß (0x9f) */
+}
 
 static const char *kb_label(int key, char out[5])
 {
-    snprintf(out,5,"%s",kb_keys[key]);
-    if (chat.shift) {
-        unsigned char *c=(unsigned char *)out;
-        if (*c>='a' && *c<='z') *c-=32;
-        else if (c[0]==0xc3 && c[1]>=0xa4 && c[1]!=0x9f) c[1]-=32;   /* ä ö ü */
-    }
+    snprintf(out,5,"%s",key==KB_COMMA ? "," : key==KB_DOT ? "." : key==KB_ASK ? "?" : key==KB_SPACE ? " " : kb_keys[key]);
+    if (chat.shift) kb_upper(out);
     return out;
+}
+
+static int kb_slots(void)
+{
+    int n=0;
+    if (chat.page!=PAGE_STICKER) return KB_CHARS;
+    while (n<KB_CHARS && emoji_code(n,50)) n++;
+    return n;
 }
 
 static int kb_allowed(int key)
 {
+    if (key<KB_CHARS && chat.page==PAGE_STICKER) return emoji_code(key,level_current())!=NULL;
     if (chat.keyboard!=REGISTER_NAME) return 1;
-    if (key==KB_SPACE) return 0;
-    return key>=KB_CHARS || (strlen(kb_keys[key])==1 && strchr(CHAT_NAME_CHARS,kb_keys[key][0]));
+    if (key>=KB_CHARS) return key==KB_PAGE || key==KB_DONE;
+    return strlen(kb_keys[key])==1 && strchr(CHAT_NAME_CHARS,kb_keys[key][0]);
 }
 
 static int kb_length(void)
@@ -338,13 +419,20 @@ static int kb_length(void)
 static void kb_type(const char *text)
 {
     int limit=chat.keyboard==REGISTER_NAME ? 16 : 160;
-    if (kb_length()<limit && strlen(chat.input)+strlen(text)<sizeof(chat.input))
-        strcat(chat.input,text);
+    size_t n=strlen(chat.input);
+    /* "Hallo " + "," wird "Hallo," */
+    if (chat.spaced && n && !text[1] && strchr(".,!?;:)",*text)) chat.input[n-1]=0;
+    chat.spaced=0;
+    n=strlen(chat.input);
+    if (n+strlen(text)>=sizeof(chat.input)) return;
+    strcat(chat.input,text);
+    if (kb_length()>limit) chat.input[n]=0;       /* Sticker zaehlen mit allen Zeichen */
 }
 
 static void kb_erase(void)
 {
     size_t n=strlen(chat.input);
+    chat.spaced=0;
     for (int i=0;emoji_code(i,50);i++) {
         size_t len=strlen(emoji_code(i,50));
         if (n>=len && !strcmp(chat.input+n-len,emoji_code(i,50))) { chat.input[n-len]=0; return; }
@@ -353,68 +441,175 @@ static void kb_erase(void)
     chat.input[n]=0;
 }
 
+/* Gross/klein und Umlautpunkte zaehlen beim Suchen nicht: "fur" findet "für". */
+static int kb_fold(const char **p)
+{
+    int c=(unsigned char)*(*p)++;
+    if (c>='A' && c<='Z') return c+32;
+    if (c!=0xc3 || !**p) return c;
+    c=(unsigned char)*(*p)++ | 0x20;
+    return c==0xa4 ? 'a' : c==0xb6 ? 'o' : c==0xbc ? 'u' : 256+c;
+}
+
+static int kb_starts(const char *word, const char *prefix)
+{
+    while (*prefix) if (!*word || kb_fold(&word)!=kb_fold(&prefix)) return 0;
+    return 1;
+}
+
+static int kb_same(const char *a, const char *b) { return kb_starts(a,b) && kb_starts(b,a); }
+
+/* Woerter mit diesem Anfang uebernehmen; mit prev nur solche, die auf prev folgen ("" = Satzanfang). */
+static void kb_scan(const char *p, const char *prev, const char *prefix)
+{
+    char last[24]="", word[24];
+    while (*p && chat.suggest_count<3) {
+        size_t n=strcspn(p," |.,!?;()\"");
+        if (!n) { if (*p!=' ') *last=0; p++; continue; }
+        const char *start=p;
+        p+=n;
+        if (n>=sizeof(word) || memchr(start,':',n)) { *last=0; continue; }   /* zu lang oder Sticker */
+        memcpy(word,start,n);
+        word[n]=0;
+        int hit=(!prev || kb_same(last,prev)) && kb_starts(word,prefix);
+        strcpy(last,word);
+        if (!hit) continue;
+        if (chat.shift || (*prefix>='A' && *prefix<='Z')) kb_upper(word);
+        if (!strcmp(word,prefix)) continue;
+        for (int i=0;hit && i<chat.suggest_count;i++) hit=!kb_same(word,chat.suggest[i]);
+        if (hit) strcpy(chat.suggest[chat.suggest_count++],word);
+    }
+}
+
+static void kb_scan_chat(const char *prefix)
+{
+    for (int i=chat.count-1;i>=0;i--) {
+        kb_scan(chat.rows[i].text,NULL,prefix);
+        kb_scan(chat.rows[i].name,NULL,prefix);
+    }
+}
+
+static void kb_suggest(void)
+{
+    static const char ends[]=" .,!?;:()\"/";
+    char prev[24]="";
+    int de=i18n_lang()==LANG_DE, end=(int)strlen(chat.input);
+    chat.suggest_count=0;
+    if (chat.keyboard!=SEND_TEXT) return;
+    while (end && !strchr(ends,chat.input[end-1])) end--;
+    chat.word=end;
+    const char *prefix=chat.input+end;
+    while (end && chat.input[end-1]==' ') end--;
+    int from=end;
+    while (from && !strchr(ends,chat.input[from-1])) from--;
+    if (end-from<(int)sizeof(prev)) { memcpy(prev,chat.input+from,end-from); prev[end-from]=0; }
+    kb_scan(de ? kb_talk_de : kb_talk_en,prev,prefix);
+    if (strlen(prefix)>2) kb_scan_chat(prefix);
+    kb_scan(de ? kb_words_de : kb_words_en,NULL,prefix);
+    if (*prefix) kb_scan_chat(prefix);
+    if (*prefix && !chat.suggest_count) {          /* Wort ist fertig: gleich das naechste anbieten */
+        chat.word=(int)strlen(chat.input);
+        kb_scan(de ? kb_talk_de : kb_talk_en,prefix,"");
+    }
+}
+
+static void kb_accept(int i)
+{
+    if (i>=chat.suggest_count) return;
+    char old[sizeof(chat.input)];
+    strcpy(old,chat.input);
+    size_t n=chat.word;
+    int gap=n && !old[n] && !strchr(" (\"",old[n-1]);      /* "Hi," + "was" */
+    snprintf(chat.input+n,sizeof(chat.input)-n,"%s%s ",gap ? " " : "",chat.suggest[i]);
+    chat.spaced=1;
+    if (kb_length()>160) { strcpy(chat.input,old); chat.spaced=0; }
+}
+
+static void kb_page(int page)
+{
+    chat.page=page;
+    if (chat.key<KB_CHARS && chat.key>=kb_slots()) chat.key=kb_slots()-1;
+}
+
 static void kb_open(enum ChatOp mode)
 {
     chat.keyboard=mode;
-    chat.input[0]=0;
-    chat.key=KB_COLS;       /* bei "q" */
-    chat.shift=0;
+    if (mode==REGISTER_NAME) chat.input[0]=0;     /* angefangene Nachrichten bleiben */
+    chat.key=KB_COLS+4;     /* "g": kurze Wege in alle Richtungen */
+    chat.shift=chat.page=chat.spaced=0;
+    kb_suggest();
 }
 
 static void kb_done(void)
 {
     if (chat.keyboard==SEND_TEXT) {
+        size_t n=strlen(chat.input);
+        while (n && chat.input[n-1]==' ') chat.input[--n]=0;
         compose_chat(chat.input);
-        chat.keyboard=0;
     } else if (valid_name(chat.input)) {
         snprintf(chat.body,sizeof(chat.body),"{\"name\":\"%s\"}",chat.input);
         chat.pending=REGISTER_NAME;
-        chat.keyboard=0;
-    } else chat_notice(CT("Mindestens 3 Zeichen.","At least 3 characters."));
+    } else { chat_notice(CT("Mindestens 3 Zeichen.","At least 3 characters.")); return; }
+    chat.keyboard=0;
+    chat.input[0]=0;
+}
+
+static void kb_move(int dx, int dy)
+{
+    int slots=kb_slots(), rows=(slots+KB_COLS-1)/KB_COLS, low=chat.key-KB_CHARS;
+    if (low>=0) {
+        if (dx) low=(low+dx+KB_COUNT-KB_CHARS)%(KB_COUNT-KB_CHARS);
+        chat.key=KB_CHARS+low;
+        if (!dy) return;
+        chat.key=(dy<0 ? rows-1 : 0)*KB_COLS+kb_low_col[low]+kb_low_width[low]/2;
+        if (chat.key>=slots) chat.key=slots-1;
+        return;
+    }
+    int row=chat.key/KB_COLS, col=chat.key%KB_COLS;
+    int width=row==rows-1 ? slots-row*KB_COLS : KB_COLS;
+    col=(col+dx+width)%width;
+    row+=dy;
+    if (row<0 || row>=rows) {
+        for (low=0;col>=kb_low_col[low]+kb_low_width[low];low++) {}
+        chat.key=KB_CHARS+low;
+        return;
+    }
+    chat.key=row*KB_COLS+col;
+    if (chat.key>=slots) chat.key=slots-1;
+}
+
+static void kb_press(void)
+{
+    char label[5];
+    if (!kb_allowed(chat.key)) return;
+    switch (chat.key) {
+    case KB_PAGE:    kb_page(chat.page==PAGE_123 ? PAGE_ABC : PAGE_123); break;
+    case KB_STICKER: kb_page(chat.page==PAGE_STICKER ? PAGE_ABC : PAGE_STICKER); break;
+    case KB_DONE:    kb_done(); break;
+    default:
+        if (chat.key<KB_CHARS && chat.page==PAGE_STICKER) kb_type(emoji_code(chat.key,level_current()));
+        else {
+            kb_type(kb_label(chat.key,label));
+            if (chat.key<KB_CHARS && chat.shift==1) chat.shift=0;      /* 1 = nur der naechste Buchstabe, 2 = dauerhaft */
+        }
+    }
 }
 
 static void kb_input(uint32_t pressed, uint32_t repeat)
 {
     int dx=!!(repeat&ORBIS_PAD_BUTTON_RIGHT)-!!(repeat&ORBIS_PAD_BUTTON_LEFT);
     int dy=!!(repeat&ORBIS_PAD_BUTTON_DOWN)-!!(repeat&ORBIS_PAD_BUTTON_UP);
-    /* Sondertasten unten: wo sie in Spalten beginnen. */
-    static const int under[KB_COLS]={KB_SHIFT,KB_SHIFT,KB_SPACE,KB_SPACE,KB_SPACE,KB_SPACE,KB_DELETE,KB_DELETE,KB_DONE,KB_DONE};
-    static const int above[4]={0,3,6,8};
-    int stickers=0;
-    while (chat.keyboard==SEND_TEXT && emoji_code(stickers,level_current())) stickers++;
-    if (chat.key>=KB_COUNT) {
-        int i=chat.key-KB_COUNT;
-        if (dx) chat.key=KB_COUNT+(i+dx+stickers)%stickers;
-        if (dy>0) chat.key=i*KB_COLS/18;                     /* Zahlenreihe darunter */
-        if (dy<0) chat.key=under[i*KB_COLS/18];
-    } else if (chat.key<KB_CHARS) {
-        int col=chat.key%KB_COLS, row=chat.key/KB_COLS;
-        col=(col+dx+KB_COLS)%KB_COLS;
-        row+=dy;
-        if (row<0 && stickers) chat.key=KB_COUNT+(col*18/KB_COLS<stickers ? col*18/KB_COLS : stickers-1);
-        else if (row<0 || row>=KB_CHARS/KB_COLS) chat.key=under[col];
-        else chat.key=row*KB_COLS+col;
-    } else {
-        int special=chat.key-KB_SHIFT;
-        if (dx) chat.key=KB_SHIFT+(special+dx+4)%4;
-        if (dy<0) chat.key=KB_CHARS-KB_COLS+above[special];
-        if (dy>0) chat.key=stickers ? KB_COUNT+(above[special]*18/KB_COLS<stickers ? above[special]*18/KB_COLS : 0)
-                                    : above[special];
-    }
+    if (dx || dy) kb_move(dx,dy);
+    int pick=pressed&ORBIS_PAD_BUTTON_L2 ? 0 : pressed&ORBIS_PAD_BUTTON_R1 ? 1 : pressed&ORBIS_PAD_BUTTON_R2 ? 2 : -1;
     if (pressed&ORBIS_PAD_BUTTON_OPTIONS) kb_done();
-    else if (pressed&ORBIS_PAD_BUTTON_SQUARE) kb_erase();
-    else if ((pressed&ORBIS_PAD_BUTTON_TRIANGLE) && kb_allowed(KB_SPACE)) kb_type(" ");
-    else if (pressed&ORBIS_PAD_BUTTON_L1) chat.shift=!chat.shift;
-    else if (pressed&ORBIS_PAD_BUTTON_CROSS) {
-        char label[5];
-        if (chat.key>=KB_COUNT) kb_type(emoji_code(chat.key-KB_COUNT,level_current()));
-        else if (chat.key==KB_DONE) kb_done();
-        else if (chat.key==KB_SHIFT) chat.shift=!chat.shift;
-        else if (chat.key==KB_DELETE) kb_erase();
-        else if (!kb_allowed(chat.key)) return;
-        else if (chat.key==KB_SPACE) kb_type(" ");
-        else kb_type(kb_label(chat.key,label));
-    }
+    else if ((pressed|repeat)&ORBIS_PAD_BUTTON_SQUARE) kb_erase();
+    else if (pressed&ORBIS_PAD_BUTTON_TRIANGLE) { if (kb_allowed(KB_SPACE)) kb_type(" "); }
+    else if (pressed&ORBIS_PAD_BUTTON_L1) chat.shift=(chat.shift+1)%3;
+    else if (pressed&ORBIS_PAD_BUTTON_L3) kb_page((chat.page+1)%(chat.keyboard==REGISTER_NAME ? 2 : 3));
+    else if (pick>=0) { kb_accept(pick); if (chat.shift==1) chat.shift=0; }
+    else if (pressed&ORBIS_PAD_BUTTON_CROSS) kb_press();
+    else return;
+    kb_suggest();
 }
 
 static void compose_chat(const char *text)
@@ -443,12 +638,14 @@ void chat_tick(int open)
     if (running_chat && __atomic_load_n(&chat_done,__ATOMIC_ACQUIRE)) {
         if (pthread_join(chat_thread,NULL)) return;
         running_chat=0;
+        if (job.status==423) app_banned=1;
+        if (job.status==480) app_outdated=1;
         if (open && !discard_chat) receive_chat();
         else if (open && job.op==REGISTER_NAME && job.status==200 && !strcmp(job.origin,chat.origin))
             strcpy(chat.token,job.token);
         memset(&job,0,sizeof(job));
     }
-    if (!open || !*chat.origin) return;
+    if (!open || !*chat.origin || app_outdated) return;
     uint64_t now=sceKernelGetProcessTime();
     if (running_chat || (!chat.pending && (!*chat.token || now<chat.next))) return;
     job.op=chat.pending ? chat.pending : FETCH;
@@ -498,7 +695,7 @@ int chat_scroll(int delta)
 void chat_panel_open(int select)
 {
     revision++;
-    if (!*chat.origin || chat.pending) return;
+    if (!*chat.origin || chat.pending || app_outdated) return;
     if (select) {
         if (*chat.token && chat.count) { chat.selecting=1; chat.selected=chat_bottom(); }
     } else kb_open(*chat.token ? SEND_TEXT : REGISTER_NAME);
@@ -577,6 +774,25 @@ static float draw_body(const ChatLine *m, float left, float width, float y, int 
     return height;
 }
 
+/* "22.12. 14:05" in der Zeitzone der Konsole; leer bei Nachrichten ohne echten Zeitstempel. */
+static void stamp_text(long long stamp, char *out, size_t cap)
+{
+    static int offset, known;
+    *out=0;
+    if (stamp<1000000000) return;                 /* Server meldet Altbestand als 1 */
+    if (!known) {
+        int zone=0, summer=0;                     /* Minuten zu UTC, Sommerzeit 0/1 */
+        int zr=sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_TIME_ZONE,&zone);
+        int sr=sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_SUMMERTIME,&summer);
+        kz_log("[chat] time zone rc=0x%08X min=%d summer rc=0x%08X value=%d",(unsigned)zr,zone,(unsigned)sr,summer);
+        if (!zr && zone>=-840 && zone<=840) offset=zone*60+(!sr && summer==1 ? 3600 : 0);
+        known=1;
+    }
+    time_t local=(time_t)(stamp+offset);
+    struct tm *t=gmtime(&local);
+    if (t) strftime(out,cap,CT("%d.%m. %H:%M","%m/%d %H:%M"),t);
+}
+
 void chat_panel_draw(float x, float y, float w, float h, int focused)
 {
     const float in=11, iw=w-2*in;
@@ -615,8 +831,10 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
             if (chat.selecting && i==chat.selected)
                 ui_round_rect(x+5,ly-2,w-10,height+2,5,THEME_CARD_SEL);
             badge_sized(m->level,x+in,ly+2,24);
-            char level[16];
-            snprintf(level,sizeof(level),"LVL %d",m->level);
+            char level[32], time_buf[16];
+            stamp_text(m->stamp,time_buf,sizeof(time_buf));
+            if (*time_buf) snprintf(level,sizeof(level),"%s · LVL %d",time_buf,m->level);
+            else snprintf(level,sizeof(level),"LVL %d",m->level);
             float lw=ui_text_width(level,10);
             ui_text(m->name,tx,ly,12,THEME_ACCENT,tw-lw-6);
             ui_text_right(level,x+w-in,ly+1,10,THEME_TEXT_DIM);
@@ -629,7 +847,8 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
     }
 
     const float iy=y+h-36;
-    const char *action=chat.notice && sceKernelGetProcessTime()<chat.notice_until ? chat.notice :
+    const char *action=app_outdated ? CT("Update nötig, um am Live-Chat teilzunehmen.","Update required to join the live chat.") :
+        chat.notice && sceKernelGetProcessTime()<chat.notice_until ? chat.notice :
         !*chat.origin ? CT("Offline","Offline") :
         chat.selecting ? CT("Viereck Melden · Dreieck Stumm","Square Report · Triangle Mute") :
         chat.pending==REGISTER_NAME ? CT("Anmeldung läuft …","Signing in …") :
@@ -639,64 +858,76 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
     ui_text(action,x+in+9,iy+7,11,focused||chat.selecting ? THEME_TEXT : THEME_TEXT_DIM,iw-16);
 }
 
-/* Kleine Tastatur unten in der Mitte; das Chatfenster rechts bleibt frei. */
+/* Tastatur unten; alles ausser dem Chatfenster rechts tritt dunkel zurueck. */
 void chat_overlay_draw(void)
 {
     if (!chat.keyboard) return;
     const int name=chat.keyboard==REGISTER_NAME;
-    const float left=352, top=name ? 462 : 428;
-    ui_rect(0,690,1280,30,0x07090AFFu);          /* alte Fusszeile abdecken */
-    ui_round_rect(left-14,top,604,716-top,16,0x0E1214FAu);
-    ui_round_outline(left-14,top,604,716-top,16,1,THEME_ACCENT);
-    ui_text(name ? CT("Dein Name  ·  „Fertig“ nimmt die Regeln an","Your name  ·  „Done“ accepts the rules")
-                 : CT("Deine Nachricht","Your message"),left,top+7,11,THEME_TEXT_DIM,500);
-    char count[16];
-    snprintf(count,sizeof(count),"%d / %d",kb_length(),name ? 16 : 160);
-    ui_text_right(count,left+576,top+7,11,THEME_TEXT_DIM);
+    const float left=262, width=696, top=name ? 398 : 348;
+    ui_rect(0,64,985,656,0x05080AC8u);
+    ui_rect(985,690,295,30,0x07090AFFu);          /* alte Fusszeile abdecken */
+    ui_round_rect(left-16,top,width+32,714-top,18,0x0C1113FFu);
+    ui_round_outline(left-16,top,width+32,714-top,18,1,THEME_DIVIDER);
 
     /* Eingabe mit Stickern als Bild; lange Texte zeigen nur das Ende. */
-    ui_round_rect(left,top+24,576,32,8,THEME_CARD);
-    ChatLine typed={0,50,"",""};
+    ui_round_rect(left,top+14,width,44,10,THEME_PANEL_SOFT);
+    ChatLine typed={0,0,50,"",""};
     const char *tail=chat.input;
     for (;;) {
         snprintf(typed.text,sizeof(typed.text),"%s",tail);
-        if (!*tail || draw_body(&typed,0,540,0,0,16)<=28) break;
+        if (!*tail || draw_body(&typed,0,width-100,0,0,20)<=30) break;
         const char *end=*tail==':' ? strchr(tail+1,':') : NULL;
         if (end && end-tail<14) tail=end+1;
         else { tail++; while (((unsigned char)*tail&0xc0)==0x80) tail++; }
     }
-    float line=draw_body(&typed,left+12,540,0,0,16);
-    draw_body(&typed,left+12,540,top+40-line/2,1,16);
+    if (*typed.text) {
+        float line=draw_body(&typed,left+14,width-100,0,0,20);
+        draw_body(&typed,left+14,width-100,top+36-line/2,1,20);
+    } else ui_text(name ? CT("Dein Name  ·  „Fertig“ nimmt die Regeln an","Your name  ·  “Done” accepts the rules")
+                        : CT("Nachricht schreiben …","Write a message …"),left+14,top+26,16,THEME_TEXT_FAINT,width-100);
+    char count[16];
+    snprintf(count,sizeof(count),"%d / %d",kb_length(),name ? 16 : 160);
+    ui_text_right(count,left+width-12,top+30,11,THEME_TEXT_FAINT);
 
-    float y0=top+62;
-    if (!name) {                                  /* Sticker-Reihe */
-        for (int i=0;emoji_code(i,50);i++) {
-            float ex=left+i*32;
-            const int focus=chat.key==KB_COUNT+i, open=emoji_code(i,level_current())!=NULL;
-            ui_round_rect(ex,y0,30,32,6,focus ? THEME_CARD_SEL : THEME_PANEL_SOFT);
-            if (focus) ui_round_outline(ex,y0,30,32,6,2,THEME_FOCUS);
-            if (open) emoji_small_focus(i,(int)ex+15,(int)y0+16,focus);
-            else ui_text_centered("?",ex+15,y0+9,12,THEME_TEXT_DIM);
+    float y=top+68;
+    if (!name) {                                  /* Wortvorschlaege, je eine Taste */
+        static const char *const button[3]={"L2","R1","R2"};
+        for (int i=0;i<chat.suggest_count;i++) {
+            const float x=left+i*(width+6)/3, w=(width+6)/3-6;
+            ui_round_outline(x,y,w,38,10,1,THEME_ACCENT);
+            ui_text(button[i],x+12,y+12,12,THEME_ACCENT,0);
+            ui_text_centered(chat.suggest[i],x+w/2+8,y+9,18,THEME_TEXT);
         }
-        y0+=36;
+        y+=50;
     }
+    const int slots=kb_slots();
     for (int i=0;i<KB_COUNT;i++) {
-        float x,y,w=54;
-        if (i<KB_CHARS) { x=left+(i%KB_COLS)*58; y=y0+(i/KB_COLS)*29; }
-        else {
-            static const float sx[4]={0,116,348,464}, sw[4]={112,228,112,112};
-            x=left+sx[i-KB_SHIFT]; w=sw[i-KB_SHIFT]; y=y0+5*29+2;
+        const int low=i-KB_CHARS, focus=i==chat.key, on=kb_allowed(i);
+        if ((low<0 && i>=slots) || (name && low>=0 && !on)) continue;
+        const float kx=left+(low<0 ? i%KB_COLS : kb_low_col[low])*70;
+        const float ky=y+(low<0 ? i/KB_COLS*50 : 154);
+        const float w=(low<0 ? 1 : kb_low_width[low])*70-4;
+        const int sticker=low<0 && chat.page==PAGE_STICKER;
+        /* Umlaute und ß als eigene Gruppe erkennbar. */
+        const int umlaut=low<0 && chat.page==PAGE_ABC && (unsigned char)kb_keys[i][0]>=0xc0;
+        ui_round_rect(kx,ky,w,46,9,focus ? sticker ? THEME_CARD_SEL_DIM : THEME_ACCENT : i==KB_DONE ? THEME_CARD_SEL_DIM : THEME_PANEL_SOFT);
+        if (focus && sticker) ui_round_outline(kx,ky,w,46,9,3,THEME_FOCUS);
+        if ((sticker && on) || (i==KB_STICKER && chat.page!=PAGE_STICKER)) {
+            emoji_sized(sticker ? i : 0,kx+w/2-19,ky+4,38);
+            continue;
         }
-        const int focus=i==chat.key, on=kb_allowed(i);
-        ui_round_rect(x,y,w,26,6,focus ? THEME_ACCENT : i==KB_DONE || (i==KB_SHIFT && chat.shift) ? THEME_CARD_SEL : THEME_CARD);
         char label[5];
-        const char *text=i==KB_SHIFT ? CT("Groß (L1)","Shift (L1)") : i==KB_SPACE ? CT("Leerzeichen","Space") :
-                         i==KB_DELETE ? CT("Löschen","Delete") : i==KB_DONE ? (name ? CT("Fertig","Done") : CT("Senden","Send")) :
-                         kb_label(i,label);
-        ui_text_centered(text,x+w/2,y+(i<KB_CHARS ? 5 : 6),i<KB_CHARS ? 14 : 12,
-                         focus ? THEME_BG : on ? THEME_TEXT : 0xFFFFFF33u);
+        const char *text=sticker ? "?" : i==KB_PAGE ? (chat.page==PAGE_123 ? "ABC" : "123") : i==KB_STICKER ? "ABC" :
+            i==KB_SPACE ? CT("Leerzeichen","Space") : i==KB_DONE ? (name ? CT("Fertig","Done") : CT("Senden","Send")) : kb_label(i,label);
+        const int word=i==KB_PAGE || i==KB_STICKER || i==KB_SPACE || i==KB_DONE;
+        ui_text_centered(text,kx+w/2,ky+(word ? 14 : 9),word ? 15 : 24,
+                         focus ? THEME_BG : !on ? 0xFFFFFF33u : umlaut || i==KB_DONE ? THEME_ACCENT : THEME_TEXT);
     }
-    ui_text_centered(CT("X Taste   Viereck Löschen   Dreieck Leerzeichen   L1 Groß   OPTIONS Senden   O Zu",
-                        "X Key   Square Delete   Triangle Space   L1 Shift   OPTIONS Send   O Close"),
-                     left+288,702,10,THEME_TEXT_DIM);
+    const char *shift=chat.shift==2 ? CT("GROSS an","CAPS on") : chat.shift ? CT("Groß an","Shift on") : CT("Groß","Shift");
+    char hints[160];
+    if (name) snprintf(hints,sizeof(hints),CT("Viereck  Löschen   L1  %s   OPTIONS  Fertig   O  Schließen",
+                                              "Square  Delete   L1  %s   OPTIONS  Done   O  Close"),shift);
+    else snprintf(hints,sizeof(hints),CT("Viereck  Löschen   Dreieck  Leerzeichen   L1  %s   OPTIONS  Senden   O  Schließen",
+                                         "Square  Delete   Triangle  Space   L1  %s   OPTIONS  Send   O  Close"),shift);
+    ui_key_hints(hints,left+4,y+210,left+width);
 }

@@ -2,7 +2,7 @@
 #define KAZU_LOG_H
 
 #ifndef KZ_LOG_DIR
-#define KZ_LOG_DIR "/data/juicebox"
+#define KZ_LOG_DIR "/data/testlogs"
 #endif
 #define KZ_LOG_FILE KZ_LOG_DIR "/diagnostics.log"
 #ifndef KZ_LOG_FALLBACK

@@ -10,6 +10,7 @@
 #include "orbis/VideoOut.h"
 #define KZ_VERSION "2.28"
 #define main app_main
+#define JB_TRACE_LEVEL 0   /* PC-Vorschau: keine Test8-Telemetrie */
 #include "../src/main.c"
 #undef main
 #include "clip.h"
@@ -153,8 +154,14 @@ static const char *search_reply;
 void np_test_evict(const char *key,int disk);
 static const char *lyric_reply;
 static char lyric_url[2048];
+static const char *update_reply;
 int net_get(const char *url, char **out, size_t *length, size_t max)
 {
+    if (!strcmp(url, UPDATE_URL)) {
+        *out = update_reply ? _strdup(update_reply) : NULL;
+        *length = update_reply ? strlen(update_reply) : 0;
+        return update_reply ? 0 : -1;
+    }
     if (mock_feed && (strstr(url,"/daily?") || strstr(url,"/charts?"))) {
         ++feed_calls;
         const char *body=strstr(url,"/daily?") ?
@@ -560,6 +567,7 @@ static void check_quiz(int result)
 
 #include "preview_party.h"
 #include "preview_chat.h"
+#include "preview_dlna.h"
 #include "preview/stress.h"
 
 static void check_stage3(int mode)
@@ -642,9 +650,49 @@ static void check_stage3(int mode)
     puts("[preview] Navigation, DNA, level overview, stick and album queue OK");
 }
 
+static int update_round(const char *reply)
+{
+    update_reply = reply;
+    update_check();
+    update_tick("1.02");
+    update_tick("1.02");
+    return update_result();
+}
+
+static void check_update(void)
+{
+    assert(update_newer("1.03","1.02") && update_newer("1.10","1.9") && update_newer("1.02.1","1.02") && update_newer("2.0","1.99"));
+    assert(!update_newer("1.02","1.02") && !update_newer("1.01","1.02") && !update_newer("1.02.0","1.02"));
+    assert(update_round(NULL) == UPDATE_FAILED && !*update_version());
+    assert(update_round("{\"message\":\"API rate limit exceeded\"}") == UPDATE_FAILED);
+    assert(update_round("{\"tag_name\":\"v1.03-beta\"}") == UPDATE_FAILED);
+    assert(update_round("{\"tag_name\":\"v1.02\"}") == UPDATE_CURRENT && !*update_version());
+    assert(update_round("{\"author\":{\"tag_name\":\"v9\"},\"tag_name\":\"v1.03\"}") == UPDATE_FOUND);
+    assert(!strcmp(update_version(),"1.03") && !update_result());
+    puts("[preview] Update check: newer, current, malformed and offline OK");
+}
+
+/* Jeder Katalogtitel muss als Download (Kennung im Dateinamen) dasselbe Cover finden wie im Katalog. */
+static void check_saved_covers(void)
+{
+    int found = 0, linked = 0;
+    char url[768], id[128], file[400];
+    for (int i = 0; i < g_archive_count; i++) {
+        const char *name = strrchr(g_tracks[i].path, '/') + 1;
+        snprintf(file, sizeof(file), KZ_MUSIC_DIR "/%.*s [%08x].mp3", (int)(strrchr(name, '.') - name), name, path_tag(g_tracks[i].path));
+        const char *path = cover_path(file, id);
+        if (cover_index_lookup(path, url, sizeof(url))) found++;
+        else { assert(path != file); linked++; }     /* Katalogpfad: Albumcover */
+    }
+    assert(found + linked == g_archive_count && found > g_archive_count * 9 / 10);
+    assert(!strcmp(cover_path(KZ_MUSIC_DIR "/Eigene Datei.mp3", id), KZ_MUSIC_DIR "/Eigene Datei.mp3"));
+    printf("[preview] Saved covers: %d by title, %d by catalogue path OK\n", found, linked);
+}
+
 #include "preview/home.h"
 #include "preview/np_regression.h"
 #include "preview/now_playing.h"
+#include "preview/radio_sync_sample.h"
 
 const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
 {
@@ -699,9 +747,13 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
     rebuild_home();
     assert(g.home_total == g_archive_count);
     for (int i=0;i<g.home_count;i++) assert(vault_audio(g.home_tracks[i]) >= 0);
+    check_update();
+    check_saved_covers();
+    int settings = show_profile == 24;
+    if (settings) show_profile = 0;
     int chat_screen = show_profile >= 22 ? show_profile : 0;
     if (chat_screen) show_profile = 2;
-    int home_mode = show_profile == 0;
+    int home_mode = show_profile == 0 && !settings;
     int stress = show_profile == 13;
     if (stress) show_profile = 0;
     int result = show_profile == 11;
@@ -784,15 +836,46 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         station = (RadioInfo){.title="10 Feet",.status=1,.duration=194,.elapsed=.25,.sampled_at=2000000};
         S.pos=7;
         radio_sync(&station,2000000);
-        assert(!strcmp(g_radio.title,"Previous"));
+        assert(!strcmp(g_radio.title,"Previous") && fabs(radio_lyric_pos()-64.5)<.001);
         S.pos=8.5;
         radio_sync(&station,3500000);
         assert(!strcmp(g_radio.title,"10 Feet") && radio_elapsed()==.25);
         S.buffering=1;
         radio_sync(&station,4500000);
-        assert(radio_elapsed()==.25);
+        assert(radio_elapsed()==.25 && fabs(radio_lyric_pos()-.25)<.001);
         S.buffering=0;
+        radio_sync(&station,4600000);
+        assert(fabs(radio_lyric_pos()-.35)<.001);
         radio_pos=49.4;
+        double worst=0, jump=0, last=0;
+        S=(EngineStatus){.radio=1,.state=PLAYER_PLAYING};
+        station=(RadioInfo){.title="Gorgeous",.status=1,.duration=163.232};
+        for (int i=0;i<(int)(sizeof sync_sample/sizeof *sync_sample);i++) {
+            const double *row=sync_sample[i];
+            uint64_t at=(uint64_t)((row[0]+100)*1e6);
+            S.pos=row[0];
+            S.lag_ms=(int)(row[2]*1000);
+            station.elapsed=row[1];
+            station.sampled_at=at;
+            radio_sync(&station,at);
+            double error=fm_lyrics_pos()-(row[0]+SYNC_HEARD);
+            if (fabs(error)>worst) worst=fabs(error);
+            if (i && fabs(error-last)>jump) jump=fabs(error-last);
+            last=error;
+        }
+        printf("[preview] Radio lyrics against recorded audio: worst %.2f s, largest jump %.2f s\n",worst,jump);
+        assert(worst<.25 && jump<.15);
+        /* Ansage: neuer Titel mit weiterlaufender alter Zeit wartet, bis die Zeit neu beginnt. */
+        double line=radio_lyric_pos();
+        strcpy(station.title,"Next");
+        S.pos+=2; station.elapsed+=2; station.sampled_at+=2000000;
+        radio_sync(&station,station.sampled_at);
+        assert(!strcmp(g_radio.title,"Gorgeous") && fabs(radio_lyric_pos()-line-2)<.001);
+        S.pos+=8; station.elapsed=S.lag_ms/1000.; station.sampled_at+=8000000;
+        radio_sync(&station,station.sampled_at);
+        assert(!strcmp(g_radio.title,"Next") && fabs(radio_lyric_pos())<.001);
+        radio_pos=49.4;
+        lyric_offset[0]=49.4-lyric_now; lyric_n=1;
         g_radio = (RadioInfo){.title="10 Feet", .id="preview-live", .artist="Juice WRLD", .album="Death Race for Love",
             .next="Juice WRLD - I SWEAR", .next_title="I SWEAR", .status=1, .duration=194, .elapsed=49};
         for (int j=0; j<2; ++j) ui_texture_free(&g.visible_covers[j]);
@@ -909,6 +992,7 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
             assert(bundled_texture("@radio:10 Feet", &g.visible_covers[0]));
         fm.changed = 1;
     }
+    if (settings) { set_tab(TAB_SETTINGS, 0); g.focus = F_SETTINGS; g.settings_sel = 6; }
     if (favorites) {
         for (int i = 0, added = 0; added < 6 && i < g_archive_count; i += 7, added++) {
             ApiTrack t = g_tracks[i];
@@ -937,18 +1021,22 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
             static const char *const say[] = {"yo", "This one is on repeat all week", ":world: :world:",
                                               "Anyone else waiting for the next track on the live radio tonight?"};
             for (int i = 3; i < 20; i++) {
-                chat.rows[i] = (ChatLine){i+1, 1 + i*3 % 50, "Wave", ""};
+                chat.rows[i] = (ChatLine){i+1, 1700000000+i, 1 + i*3 % 50, "Wave", ""};
                 snprintf(chat.rows[i].text, sizeof(chat.rows[i].text), "%s", say[i%4]);
             }
             chat.count = 20;
         }
-        chat.rows[0] = (ChatLine){1, 7, "Nova", "Who is listening right now?"};
-        chat.rows[1] = (ChatLine){2, 3, "Skyline", "Me :world: this one goes hard"};
-        chat.rows[2] = (ChatLine){3, 10, "Echo_99", "999 forever!"};
+        chat.rows[0] = (ChatLine){1, 1700000001, 7, "Nova", "Who is listening right now?"};
+        chat.rows[1] = (ChatLine){2, 1700000002, 3, "Skyline", "Me :world: this one goes hard"};
+        chat.rows[2] = (ChatLine){3, 1700000003, 10, "Echo_99", "999 forever!"};
         if (chat_screen == 23) {
             kb_open(SEND_TEXT);
-            strcpy(chat.input, "Turn it up :world:");
+            strcpy(chat.input, "Turn it up :world: Ich h");
+            kb_suggest();
             xp = 98000;
+            const char *keys = getenv("JB_KEYS");          /* name, sticker */
+            if (keys && !strcmp(keys, "name")) kb_open(REGISTER_NAME);
+            if (keys && !strcmp(keys, "sticker")) kb_page(PAGE_STICKER);
         }
     }
     const char *tabs[TAB_COUNT];
@@ -993,7 +1081,8 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         else if (quiz) quiz_draw();
         else {
         if (!np.opened) {
-            ui_draw_shell(favorites ? TAB_FAVORITES : extras ? TAB_EXTRAS : lyrics ? TAB_PLAYER : radio ? TAB_RADIO : TAB_HOME,
+            if (*update_version() && settings) tabs[TAB_SETTINGS] = "Optionen · Update";
+            ui_draw_shell(settings ? TAB_SETTINGS : favorites ? TAB_FAVORITES : extras ? TAB_EXTRAS : lyrics ? TAB_PLAYER : radio ? TAB_RADIO : TAB_HOME,
                           0, tabs, TAB_DISCOVER, g.home_all_total);
             ui_draw_profile_icon(show_profile, profile_active() != 0);
         }
@@ -1005,7 +1094,7 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
             else { draw_radio_tab(); }
             QueryPerformanceCounter(&screen_end);
             if (i >= 0) screen_ms[i] = (screen_end.QuadPart-screen_start.QuadPart)*1000.0/rate.QuadPart;
-        } else if (favorites) draw_favorites_tab(); else if (lyrics) draw_player_tab(); else draw_home_tab();
+        } else if (settings) draw_settings_tab(); else if (favorites) draw_favorites_tab(); else if (lyrics) draw_player_tab(); else draw_home_tab();
         if (show_profile == 1) draw_profile();
         const char *line = radio ? fm_mini_lyric() : NULL;
         int playing = !radio || ST->state == PLAYER_PLAYING;
@@ -1015,7 +1104,7 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
                            radio && ST->radio, 0, 0, radio ? 7 : -1, radio && playing);
         if (line) ui_draw_miniplayer_lyric(line);
         if (np.opened) np_draw(&np);
-        if (!extras && !lyrics && !radio && !favorites) ui_home_footer(focus_hints(),extra_hints());
+        if (!extras && !lyrics && !radio && !favorites && !settings) ui_home_footer(focus_hints(),extra_hints());
         else ui_draw_footer(focus_hints(), extra_hints());
         if (radio) chat_overlay_draw();   /* wie in main.c: ueber der Fussleiste */
         }

@@ -1499,6 +1499,11 @@ static void footer_row(const char *hints, float x, float y, float h, float right
     }
 }
 
+void ui_key_hints(const char *hints, float x, float y, float right)
+{
+    footer_row(hints, x, y, 18, right, 13, THEME_TEXT_DIM);
+}
+
 void ui_draw_footer(const char *hints, const char *extra)
 {
     float y = UI_H - UI_FOOTER_H;

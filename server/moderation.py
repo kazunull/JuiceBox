@@ -40,8 +40,13 @@ def pattern(word):
     return "".join(f"{re.escape(run.group(1))}{{{len(run.group(0))},}}" for run in re.finditer(r"(.)\1*", word))
 
 
+def targeted_abuse(text):
+    """Standalone abusive slogan, including spellings allowed in account names."""
+    return re.fullmatch(r"\W*(?:fk|fuck)[\W_]*juice(?:[\W_]*wrld)?\W*", normalize(text)) is not None
+
+
 def build(extra=""):
-    words = list(DEFAULT)
+    words: list[str] = list(DEFAULT)
     for line in extra.splitlines():
         line = line.strip().casefold()
         allow, part = line.startswith("!"), line.startswith("*")

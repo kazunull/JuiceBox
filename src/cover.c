@@ -9,6 +9,7 @@
 
 #include "api.h"
 #include "cover.h"
+#include "download.h"
 #include "json_scan.h"
 #include "net.h"
 #include "vault.h"
@@ -234,8 +235,8 @@ int cover_index_lookup(const char *path, char *url, unsigned size)
     } else {
         const char *name = strrchr(path, '/');
         name = name ? name + 1 : path;
-        const char *extension = strrchr(name, '.');
-        size_t length = extension ? (size_t)(extension - name) : strlen(name);
+        unsigned tag;
+        size_t length = download_stem(name, &tag);
         if (!length || length >= sizeof(title)) return COVER_NONE;
         snprintf(title, sizeof(title), "%.*s", (int)length, name);
     }

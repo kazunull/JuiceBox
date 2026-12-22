@@ -37,8 +37,13 @@ static const ApiTrack *fm_lyrics_track(int next)
 static NpLyrics fm_lyrics;
 static int fm_line = -1;
 
-/* Feinabgleich der Live-Lyrics in halben Sekunden (Viereck frueher, Dreieck spaeter). */
-#define FM_OFFSET_FILE KZ_LOG_DIR "/lyrics_sync.txt"
+/* Der Sender meldet die Position um diesen Wert weiter, als der Ton im Stream ist
+ * (22.12.2026: vier Aufnahmen gegen die Songdateien, 0,25 bis 0,42 s). */
+#define FM_SERVER_LEAD .35
+/* Feinabgleich der Live-Lyrics (Viereck frueher, Dreieck spaeter). Neue Datei: alte Werte
+ * glichen auch den Vorlauf aus und zaehlten in halben Sekunden. */
+#define FM_OFFSET_STEP .25
+#define FM_OFFSET_FILE KZ_LOG_DIR "/lyrics_sync2.txt"
 static int fm_offset_steps = -999;
 
 static double fm_offset(void)
@@ -52,10 +57,10 @@ static double fm_offset(void)
             fclose(f);
         }
     }
-    return fm_offset_steps * .5;
+    return fm_offset_steps * FM_OFFSET_STEP;
 }
 
-static double fm_lyrics_pos(void) { return radio_elapsed() + fm_offset(); }
+static double fm_lyrics_pos(void) { return radio_lyric_pos() - FM_SERVER_LEAD + fm_offset(); }
 
 static void fm_nudge(int step)
 {
@@ -66,7 +71,7 @@ static void fm_nudge(int step)
     if (f) { fprintf(f, "%d\n", fm_offset_steps); fclose(f); }
     else kz_log("[radio] lyrics offset not saved");
     char text[64];
-    snprintf(text, sizeof(text), "Lyrics %+.1f s", fm_offset_steps * .5);
+    snprintf(text, sizeof(text), "Lyrics %+.2f s", fm_offset_steps * FM_OFFSET_STEP);
     toast(text);
     fm.revision++;
 }

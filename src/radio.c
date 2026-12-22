@@ -55,7 +55,7 @@ int radio_parse(const char *json, size_t length, RadioInfo *info)
             *duration >= '0' && *duration <= '9') {
             long total = strtol(duration, NULL, 10);
             long position = strtol(elapsed, NULL, 10);
-            if (total > 0 && position >= 0 && position <= total) {
+            if (total > 0 && position >= 0) {
                 info->duration = total / 1000.0;
                 info->elapsed = position / 1000.0;
                 /* Der Server liefert, wie alt seine Zeitangabe schon ist. */
@@ -63,7 +63,8 @@ int radio_parse(const char *json, size_t length, RadioInfo *info)
                 if (stale && *stale >= '0' && *stale <= '9') {
                     double age = strtod(stale, NULL);
                     if (age > 0 && age < 30) info->elapsed += age;
-                    if (info->elapsed > info->duration) info->elapsed = info->duration;
+                    if (position <= total && info->elapsed > info->duration) info->elapsed = info->duration;
+                    /* position > total: Ansage nach dem Titel, die Zeit laeuft weiter (radio_sync). */
                 }
             }
         }

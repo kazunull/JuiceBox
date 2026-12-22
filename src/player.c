@@ -44,6 +44,11 @@
 #include "net.h"
 #include "music_api.h"
 #include "radio.h"
+#include "jb_trace.inc"
+
+#ifdef KZ_CUSTOM_CORE
+int sceCustomMusicCoreBgmOutput(const void *);
+#endif
 
 #if defined(DRMP3_VERSION_MINOR) && (DRMP3_VERSION_MAJOR > 0 || DRMP3_VERSION_MINOR >= 7)
 #  define FRAME_RATE(info) ((info).sample_rate)
@@ -234,6 +239,9 @@ static int src_open(Src *s, int64_t offset)
         int rc = net_open(&s->stream, s->live ? RADIO_STREAM_URL : url, offset);
         if (!s->live && (rc == -13 || rc == -502 || rc == -503 || rc == -504) && !cmd_pending())
             rc = net_open(&s->stream, s->live ? RADIO_STREAM_URL : url, offset);
+        JB_ADD(JB_OPEN_COUNT,1);
+        JB_SET(JB_OPEN_RC,rc);
+        JB_SET(JB_HTTP,rc>=0?s->stream.status:0);
         if (rc < 0) {
             kz_log("[%s] stream open rc=%d", s->live ? "radio" : "music", rc);
             return -1;
@@ -270,6 +278,7 @@ static int read_direct(Src *s, void *buf, uint32_t n)
         /* Keep the same producer and PCM clock across failed station requests.
          * During retries the decoder can continue using all buffered bytes. */
         for (int attempt=0; s->live && read<=0 && attempt<5 && !cmd_pending(); attempt++) {
+            JB_ADD(JB_RETRIES,1);
             kz_log("[radio] reconnect attempt=%d rc=0x%08X reserve=%dms",
                    attempt+1, (unsigned)read, player_lag_ms());
             src_close(s);
@@ -284,13 +293,17 @@ static int read_direct(Src *s, void *buf, uint32_t n)
         if (s->online && read <= 0 && (read < 0 || s->pos < s->total_length)) {
             int64_t resume = s->pos;
             while (read <= 0 && s->retries < 2 && !cmd_pending()) {
+                JB_ADD(JB_RETRIES,1);
                 kz_log("[music] retry %d at byte %lld rc=%d", ++s->retries, (long long)resume, read);
                 src_close(s);
                 if (cmd_pending() || src_open(s, resume) < 0) { read = -1; continue; }
                 read = net_read(&s->stream, buf, n);
             }
-            if (read <= 0) return -1;
+            if (read <= 0) { JB_SET(JB_LAST_READ,read); JB_ADD(JB_READ_ERR,1); return -1; }
         }
+        JB_SET(JB_LAST_READ,read);
+        if (read>0) JB_ADD(JB_BYTES_IN,read);
+        if (read<0) JB_ADD(JB_READ_ERR,1);
         if (read > 0) s->pos += read;
         else if (read < 0 && !cmd_pending()) kz_log("[%s] stream read rc=%d", s->live ? "radio" : "music", read);
         return read;
@@ -323,6 +336,7 @@ static void *live_reader(void *arg)
         uint64_t before = sceKernelGetProcessTime();
         int n = read_direct(s, block, sizeof(block));
         uint64_t gap = sceKernelGetProcessTime()-before;
+        if (gap>=1000000) JB_SET(JB_LAST_GAP,gap/1000);
         if (s->live && gap >= 1000000 && !cmd_pending())
             kz_log("[radio] HTTP gap=%llums reserve=%dms", (unsigned long long)(gap/1000), player_lag_ms());
         pthread_mutex_lock(&g_player.lock);
@@ -336,6 +350,7 @@ static void *live_reader(void *arg)
         memcpy(livebuf.data + tail, block, first);
         memcpy(livebuf.data, block + first, n - first);
         livebuf.used += n;
+        JB_SET(JB_BUFFER,livebuf.used);
         pthread_cond_broadcast(&g_player.resume);
     }
     livebuf.done = 1;
@@ -371,9 +386,11 @@ static int src_read(Src *s, void *buf, uint32_t n)
     memcpy(buf, livebuf.data + livebuf.head, n);
     livebuf.head = (livebuf.head + n) % sizeof(livebuf.data);
     livebuf.used -= n;
+    JB_SET(JB_BUFFER,livebuf.used);
     unsigned reserve = livebuf.used+n;
     pthread_cond_broadcast(&g_player.resume);
     pthread_mutex_unlock(&g_player.lock);
+    if (target > 1) { JB_ADD(JB_REFILL,1); JB_SET(JB_LAST_WAIT,(sceKernelGetProcessTime()-start)/1000); }
     if (s->live && target > 1)
         kz_log("[radio] %s bytes=%u kbps=%d wait=%llums",refill?"refilled":"primed",
                reserve,s_ti.kbps,(unsigned long long)((sceKernelGetProcessTime()-start)/1000));
@@ -483,6 +500,10 @@ static int valid_user(int id)
  */
 static int open_music_port(void)
 {
+#ifdef KZ_CUSTOM_CORE
+    /* BGM-Port kommt von sceCustomMusicCoreBgmOpen (bgm_main.c), nicht sceAudioOut. */
+    return 0;
+#else
     struct { int user; int type; const char *name; } cand[] = {
         { s_user,     ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, "MAIN/System" },
         { s_alt_user, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, "MAIN/User"   },
@@ -506,6 +527,7 @@ static int open_music_port(void)
     }
     kz_log("[audio] kein Audio-Port verfuegbar");
     return -1;
+#endif
 }
 
 #ifndef KZ_BGM_MODULE
@@ -553,8 +575,18 @@ static int output_block(const int16_t *src)
 #ifndef KZ_BGM_MODULE
     measure_block();
 #endif
+#ifdef KZ_CUSTOM_CORE
+    int rc = sceCustomMusicCoreBgmOutput(s_block);
+    if (rc < 0) {
+        JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc);
+        kz_log("[audio] BgmOutput failed rc=0x%08X accepted_frames=%llu",
+               (unsigned)rc, (unsigned long long)s_frames_out);
+        return R_AUDIO_ERROR;
+    }
+#else
     int rc = s_port >= 0 ? sceAudioOutOutput(s_port, s_block) : -1;
     if (rc < 0) {
+        JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc);
         kz_log("[audio] output failed port=%d rc=0x%08X accepted_frames=%llu",
                s_port, (unsigned)rc, (unsigned long long)s_frames_out);
         if (s_reopened || cmd_pending()) return R_AUDIO_ERROR;
@@ -565,25 +597,32 @@ static int output_block(const int16_t *src)
         s_port = port;
         pthread_mutex_unlock(&g_player.lock);
         if (port < 0) return R_AUDIO_ERROR;
+        JB_ADD(JB_REOPEN,1);
         rc = sceAudioOutOutput(port, s_block);
+        if(rc<0){ JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc); }
         kz_log("[audio] retry same block port=%d rc=0x%08X", port, (unsigned)rc);
         if (rc < 0) return R_AUDIO_ERROR;
     }
+#endif
 
     /* Nur Diagnose: Routing-Status am ersten Block und alle 10 s protokollieren.
      * KEIN Schliessen/Neu-Oeffnen mehr - genau das erzeugte PORT_FULL (0x80260005)
      * und Aussetzer. Ist output=0 (stumm), hilft ein Portwechsel ohnehin nicht;
      * dann besitzt die System-Shell den Mix und es ist ein Routing-Thema, kein Slot. */
+#ifndef KZ_CUSTOM_CORE
     if (focus || !s_frames_out || s_frames_out / (OUT_RATE * 10) !=
                          (s_frames_out + OUT_FRAMES) / (OUT_RATE * 10)) {
         OrbisAudioOutPostState route = {0};
         int sr = sceAudioOutGetPortState(s_port, &route);
+        JB_ADD(JB_ROUTE_COUNT,1); JB_SET(JB_PORT_RC,sr); JB_SET(JB_ROUTE,route.output);
         kz_log("[audio] port=%d sec=%.1f state_rc=0x%08X output=0x%X vol=%d",
                s_port, s_start_sec + (double)s_frames_out / OUT_RATE, (unsigned)sr,
                route.output, route.volume);
     }
+#endif
     (void)in_xmb;
 
+    JB_ADD(JB_FRAMES,valid);
     s_frames_out += valid;
     pthread_mutex_lock(&g_player.lock);
     if (s_cmd == CMD_NONE)
@@ -621,7 +660,12 @@ static int flush_tail(void)
         if (rc && rc != R_CLIP_END) return rc;
     }
     s_fifo_n = 0;
-    int rc = sceAudioOutOutput(s_port, NULL);
+    int rc;
+#ifdef KZ_CUSTOM_CORE
+    rc = sceCustomMusicCoreBgmOutput(NULL);
+#else
+    rc = sceAudioOutOutput(s_port, NULL);
+#endif
     if (rc < 0) kz_log("[audio] drain failed port=%d rc=0x%08X", s_port, (unsigned)rc);
     return rc < 0 ? R_AUDIO_ERROR : R_END;
 }
@@ -1004,6 +1048,7 @@ static int stream_track(const char *path, double start_sec)
 
     if (src.live || (src.online && s_ti.format == FMT_MP3)) {
         memset(&livebuf, 0, sizeof(livebuf));
+        JB_SET(JB_BUFFER,0);
         livebuf.running = kz_thread_start(&livebuf.tid, live_reader, &src, KZ_THREAD_STACK, 0) == 0;
     }
     result = (s_ti.format == FMT_WAV) ? decode_wav(&src) : decode_mp3(&src);
@@ -1093,8 +1138,10 @@ void player_init(int user_id)
     g_player.volume = 32768;
     g_player.current_index = -1;
 
+#ifndef KZ_CUSTOM_CORE
     int init_rc = sceAudioOutInit();
     kz_log("[audio] init rc=0x%08X", (unsigned)init_rc);
+#endif
 
     s_user = user_id;
     s_port = open_music_port();
@@ -1106,7 +1153,9 @@ void player_init(int user_id)
     if (kz_thread_start(&s_thread, audio_thread, NULL, KZ_THREAD_STACK, 0) == 0)
         s_thread_started = 1;
     else {
+#ifndef KZ_CUSTOM_CORE
         sceAudioOutClose(s_port);
+#endif
         s_port = -1;
         set_status("@noaudio");
     }
@@ -1222,10 +1271,12 @@ void player_shutdown(void)
         pthread_join(s_thread, NULL);
         s_thread_started = 0;
     }
+#ifndef KZ_CUSTOM_CORE
     if (s_port >= 0) {
         sceAudioOutClose(s_port);
         s_port = -1;
     }
+#endif
     pthread_cond_destroy(&g_player.resume);
     pthread_mutex_destroy(&g_player.lock);
 }

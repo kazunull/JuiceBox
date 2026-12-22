@@ -135,6 +135,9 @@ static float np_fill(const NowPlaying *v,int row,int part)
     const NpLine *l=&v->lyrics.lines[row];
     const NpRow *r=&np_rows[row];
     int first=part ? r->split : 0,end=part || !r->split ? r->n : r->split;
+    /* Radio-Position ist Server-geschaetzt, nie exakt genug fuer Wort-fuer-Wort:
+     * aktive Zeile beim Live-Hoeren komplett markieren statt wortweise einzufaerben. */
+    if (v->radio) return r->width[part];
     float fill=0;
     int k=first;
     for (int i=0;i<l->words;i++) {

@@ -47,7 +47,7 @@ static inline int chat_target(const char *origin, const char *url, int post)
     const char *path = url+n;
     return post ? !strcmp(path,"/register") || !strcmp(path,"/send") || !strcmp(path,"/report") ||
                   !strcmp(path,"/songreport")
-                : !strcmp(path,CHAT_READ) || !strcmp(path,"/blocked");
+                : !strcmp(path,CHAT_READ) || !strcmp(path,"/blocked") || !strcmp(path,"/access");
 }
 
 void net_chat_prepare(void);

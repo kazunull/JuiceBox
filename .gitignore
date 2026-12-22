@@ -23,3 +23,13 @@
 __pycache__/
 /.obsidian/
 /app_key.txt
+
+# Lokale Diagnose-Logs und Companion-Binary (nicht veroeffentlichen)
+/eboot2.bin
+/diag_log*.txt
+/km_log.txt
+/t8_diagnostics.log
+/t8_diagnostics.log.old
+
+# Recherche enthaelt Sony-Module (sprx/eboot): nicht weiterverteilen
+/research/

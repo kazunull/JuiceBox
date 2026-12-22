@@ -27,6 +27,7 @@ class ChatTest(unittest.TestCase):
         conn = http.client.HTTPConnection(*self.server.server_address, timeout=3)
         with closing(conn):
             headers = dict(headers or {})
+            headers.setdefault("X-JuiceBox-Installation", "a"*32)
             if token:
                 headers["Authorization"] = "Bearer " + token
             body = json.dumps(data) if isinstance(data, dict) else data
@@ -40,7 +41,7 @@ class ChatTest(unittest.TestCase):
         return result and result["token"]
 
     def send(self, text="Hello", level=1, status=200):
-        return self.call("/send", dict(token=self.token, level=level, text=text), status=status)
+        return self.call("/send", {"token": self.token, "level": level, "text": text}, status=status)
 
     def messages(self, after="0"):
         return self.call("/messages?after="+after, token=self.token)["messages"]
@@ -54,10 +55,10 @@ class ChatTest(unittest.TestCase):
         with patch("sys.argv", ["chat", "--db", self.path]), patch.object(chat, "Server") as server:
             chat.main()
             server.assert_called_once_with(("127.0.0.1", 8765), self.path, False, None)
-        with patch.object(chat.Handler, "timeout", .15):
-            with chat.socket.create_connection(self.server.server_address, timeout=2) as sock:
-                sock.sendall(b"POST /register HTTP/1.0\r\nContent-Length: 20\r\n\r\n{")
-                self.assertEqual(sock.recv(1), b"")
+        with patch.object(chat.Handler, "timeout", .15), \
+             chat.socket.create_connection(self.server.server_address, timeout=2) as sock:
+            sock.sendall(b"POST /register HTTP/1.0\r\nContent-Length: 20\r\n\r\n{")
+            self.assertEqual(sock.recv(1), b"")
 
     def test_proxy_address(self):
         handler = chat.Handler.__new__(chat.Handler)
@@ -78,7 +79,7 @@ class ChatTest(unittest.TestCase):
             self.assertIn(new, chat.LEVELS)
 
     def test_registration(self):
-        for name in ("xy", "x"*17, "ø_x", "x'y", "bad\n", 12):
+        for name in ("xy", "x"*17, "ø_x", "x'y", "bad\n", 12, "123456", "___---", "0"):
             self.register(name, 400)
         self.register("FOX", 409)
         self.assertRegex(self.token, "^[a-f0-9]{64}$")
@@ -86,12 +87,28 @@ class ChatTest(unittest.TestCase):
             self.assertNotIn(self.token, "".join(db.iterdump()))
             self.assertEqual(db.execute("SELECT digest FROM accounts").fetchone()[0], chat.digest(self.token))
             with db:
-                self.assertEqual(chat.process(db, "/register", {"name":"abc"}, None, "other")[0], 200)
+                self.assertEqual(chat.process(db, "/register", {"name":"abc"}, None, "other", installation="b"*32)[0], 200)
         self.assertNotEqual(self.register("_-0"+"a"*13), self.token)
         self.register("xyz")
         self.register("four", 429)
         with patch("chat_server.time.time", return_value=9e9):
             self.register("four")
+
+    def test_targeted_abuse(self):
+        self.call("/access", token=self.token)
+        self.call("/access", status=401)
+        self.register("Fk_Juice", 400)
+        self.send("Ich mag Juice", status=200)
+        self.send("FK Juice!", status=423)
+        self.call("/access", token=self.token, status=423)
+        self.call("/access", status=423)
+        self.register("NewName", 423)
+        self.call("/register", {"name":"Independent"}, headers={"X-JuiceBox-Installation":"b"*32})
+        self.call("/messages?after=0", token=self.token, status=423)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT name,text FROM messages ORDER BY id").fetchall(),
+                             [("Fox","Ich mag Juice"), ("Moderator","Fox: banned perma by mod")])
+            self.assertGreater(db.execute("SELECT min(stamp) FROM messages").fetchone()[0], 0)
 
     def test_auth_input_limits(self):
         self.call("/messages?after=0", status=401)
@@ -146,8 +163,8 @@ class ChatTest(unittest.TestCase):
         self.call("/report", {"id":1}, self.token, 404)
         self.call("/report", {"id":True}, self.token, 400)
         self.admin("--ban", "FOX")
-        self.send(status=401)
-        self.call("/messages?after=0", token=self.token, status=401)
+        self.send(status=423)
+        self.call("/messages?after=0", token=self.token, status=423)
 
     def test_song_reports(self):
         with redirect_stdout(io.StringIO()) as out:
@@ -224,6 +241,51 @@ class ChatTest(unittest.TestCase):
         self.send(status=403)
         self.call("/register", {"name": "Player"}, headers={"X-JuiceBox-App": "geheim"})
         self.messages()
+
+    def test_message_stamp(self):
+        with patch("chat_server.time.time", return_value=12345):
+            self.send("Hallo")
+        self.assertEqual(list(self.messages()[0]), ["id", "name", "level", "text"])   # App 1.01
+        row = self.call("/messages?after=0", token=self.token, headers={"X-JuiceBox-Version": "1.02"})["messages"][0]
+        self.assertEqual(row["stamp"], 12345)
+        self.assertEqual(list(row.keys()), ["id", "name", "level", "stamp", "text"])
+
+    def test_version_compare(self):
+        self.assertTrue(chat.version_at_least("1.02.1b", "1.02.1b"))
+        self.assertTrue(chat.version_at_least("1.03", "1.02.1b"))
+        self.assertTrue(chat.version_at_least("1.02.2b", "1.02.1b"))
+        self.assertFalse(chat.version_at_least("1.02.1a", "1.02.1b"))
+        self.assertTrue(chat.version_at_least("1.02.1", "1.02.1b"))   # fertig ist neuer als Beta
+        self.assertFalse(chat.version_at_least("1.02.1b", "1.02.1"))
+        self.assertTrue(chat.version_at_least("1.02", "1.02.0"))
+        self.assertFalse(chat.version_at_least("1.01", "1.02"))
+        self.assertTrue(chat.version_at_least("2.28", "1.02.1b"))
+        self.assertFalse(chat.version_at_least("", "1.0"))
+        self.assertFalse(chat.version_at_least("garbage", "1.0"))
+        self.assertTrue(chat.version_at_least("1.0", ""))   # keine Mindestversion gesetzt
+        self.assertTrue(chat.version_at_least("1.0", None))
+
+    def test_version_gate(self):
+        key = pathlib.Path(self.path).with_name("min_version.txt")
+        key.write_text("1.02.1b\n")
+        self.call("/messages?after=0", token=self.token, status=480, headers={"X-JuiceBox-Version": "1.02.1a"})
+        hints = self.messages()                      # App 1.01: Hinweis als Nachricht, altes Format
+        self.assertEqual([hint["text"].split("!")[0] for hint in hints], ["Update verfügbar", "Update available"])
+        for hint in hints:
+            self.assertEqual(list(hint), ["id", "name", "level", "text"])
+            self.assertIn("1.02.1b", hint["text"])
+            self.assertLessEqual(len(hint["text"]), 160)
+        self.call("/register", {"name": "Newcomer"}, status=480)
+        self.assertEqual(self.call("/blocked"), {"blocked": []})   # /blocked bleibt ausgenommen
+        self.call("/access", token=self.token)
+        with redirect_stdout(io.StringIO()):
+            self.call("/songreport", {"title": "Alter Client", "artist": "Test"})
+        self.call("/send", {"token": self.token, "level": 1, "text": "Hi"}, status=480,
+                  headers={"X-JuiceBox-Version": "1.01"})
+        self.call("/send", {"token": self.token, "level": 1, "text": "Hi"}, status=200,
+                  headers={"X-JuiceBox-Version": "1.02.1b"})
+        key.unlink()
+        self.call("/messages?after=0", token=self.token, status=200)
 
     def test_history(self):
         with closing(sqlite3.connect(self.path)) as db, db:

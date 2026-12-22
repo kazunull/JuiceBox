@@ -27,7 +27,7 @@ int lyrics_at(const NpLine *lines, int n, double position, int *anchor);
 
 typedef struct {
     uint64_t opened, closing, manual_until, now;
-    int focus, still, scroll, paused, liked, active, anchor, jumped;
+    int focus, still, scroll, paused, liked, active, anchor, jumped, radio;
     double position;
     unsigned cover_id;
     const UiTexture *cover;

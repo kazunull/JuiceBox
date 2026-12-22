@@ -26,7 +26,7 @@ char g_kz_queue_file[128]   = KZ_DIR_DEFAULT "/queue.txt";
 char g_kz_cmd_file[128]     = KZ_DIR_DEFAULT "/cmd.txt";
 char g_kz_status_file[128]  = KZ_DIR_DEFAULT "/status.txt";
 char g_kz_handle_file[128]  = KZ_DIR_DEFAULT "/bgm_handle.txt";
-char g_kz_bgm_log[128]      = KZ_DIR_DEFAULT "/bgm.log";
+char g_kz_bgm_log[128]      = "/data/testlogs/bgm.log";
 
 #ifndef KZ_SHARED_USER_DIR
 #define KZ_SHARED_USER_DIR "/user/data/kazumusic"
@@ -43,7 +43,7 @@ void kz_set_dir(const char *dir)
     snprintf(g_kz_cmd_file, sizeof(g_kz_cmd_file), "%s/cmd.txt", dir);
     snprintf(g_kz_status_file, sizeof(g_kz_status_file), "%s/status.txt", dir);
     snprintf(g_kz_handle_file, sizeof(g_kz_handle_file), "%s/bgm_handle.txt", dir);
-    snprintf(g_kz_bgm_log, sizeof(g_kz_bgm_log), "%s/bgm.log", dir);
+    snprintf(g_kz_bgm_log, sizeof(g_kz_bgm_log), "%s", "/data/testlogs/bgm.log");
 }
 
 void kz_make_public(const char *path, int is_dir)
