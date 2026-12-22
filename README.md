@@ -26,6 +26,7 @@
 - ❤️ **Favorites**, playlists, downloads and USB export
 - 🏆 **999 Mode** with quiz, levels and party voting
 - 🌍 **English and German**
+- 🔊 **Background playback** — the music keeps playing in the home menu and when you launch a game (FW 14.02, opt-in)
 
 ## Screenshots
 
@@ -83,6 +84,16 @@
 2. Download `JuiceBox-x.xx.pkg` from the [releases page](https://github.com/kazunull/JuiceBox/releases/latest).
 3. Install it with the Package Installer. Delete older test versions first.
 4. Start JuiceBox with an internet connection.
+
+## Background playback
+
+Since 1.03 the music keeps playing when you leave the app — in the home menu and when you launch a game. **Confirmed working on firmware 14.02.**
+
+It is **opt-in** and **off by default**, because it sets system credentials on JuiceBox's own process so the console's audio server accepts it as a background music source:
+
+- To enable it, create an empty file `/data/kazumusic_cred_patch.txt` on the PS4, then start JuiceBox. Without that file JuiceBox behaves exactly as before.
+- The patch lives in **RAM only**, on JuiceBox's own process — no writes to flash or system files, and no system process is modified. A reboot reverts everything.
+- Requires GoldHEN (it provides the `kexec` entry point used to set the credentials).
 
 ## Build
 
