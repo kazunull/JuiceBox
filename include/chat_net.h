@@ -46,11 +46,16 @@ static inline int chat_target(const char *origin, const char *url, int post)
     if (!chat_origin(origin) || strncmp(origin,url,n)) return 0;
     const char *path = url+n;
     return post ? !strcmp(path,"/register") || !strcmp(path,"/send") || !strcmp(path,"/report") ||
-                  !strcmp(path,"/songreport")
-                : !strcmp(path,CHAT_READ) || !strcmp(path,"/blocked") || !strcmp(path,"/access");
+                  !strcmp(path,"/songreport") || !strcmp(path,"/cup/start") || !strcmp(path,"/cup/answer") ||
+                  !strcmp(path,"/cards") || !strcmp(path,"/cards/open") || !strcmp(path,"/cards/craft") ||
+                  !strcmp(path,"/cards/favorite")
+                : !strcmp(path,CHAT_READ) || !strcmp(path,"/blocked") || !strcmp(path,"/access") ||
+                  !strcmp(path,"/cup");
 }
 
-void net_chat_prepare(void);
-void net_chat_cancel(void);
+/* Chat, Turnier und Sammlung brechen nur ihre eigene Anfrage ab. */
+enum { NET_CHAT, NET_CUP, NET_CARDS, NET_SLOTS };
+void net_chat_prepare(int slot);
+void net_chat_cancel(int slot);
 int net_chat(const char *origin, const char *path, const char *token, const char *body,
              char *out, size_t cap);

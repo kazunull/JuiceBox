@@ -64,6 +64,7 @@ static void np_update(const ApiTrack *t,const UiTexture *art,const char *title,d
     np.jumped=changed || seek;
     np.paused=ST->state==PLAYER_PAUSED;
     np.radio=ST->radio;
+    np.toast=g.toast_frames>0;
     np.cover=art;
     np.cover_id=g.playing_cover_id;
     np.title=title;
@@ -107,4 +108,15 @@ static void np_finish_close(void)
     if (!np.closing || sceKernelGetProcessTime()-np.closing<(np.still ? 120000 : 200000)) return;
     np=(NowPlaying){0};
     if (g.focus != F_RADIO) { g.focus=F_MINI; g.mini_sel=NP_MINI; }
+}
+
+static void draw_toast(void)
+{
+    if (g.toast_frames <= 0) return;
+    float w = ui_text_width(g.toast, FONT_SMALL) + 40;
+    float tx = UI_W - UI_PAD - w, ty = UI_H - UI_FOOTER_H - MINI_H - (np.opened ? 42 : 51);
+    ui_round_rect(tx, ty, w, 40, 12, 0x0B0D0DE6u);
+    ui_round_outline(tx, ty, w, 40, 12, 1, 0xFFFFFF50u);
+    if (!np.opened) ui_glow(tx + 10, ty + 20, 24, (THEME_GLOW & 0xFFFFFF00u) | 0x50);   /* ragt sonst in die Lyrics */
+    ui_text(g.toast, tx + 20, ty + 10, FONT_SMALL, THEME_TEXT, 0);
 }

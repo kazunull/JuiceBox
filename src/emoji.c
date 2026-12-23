@@ -95,6 +95,12 @@ void emoji_sized(int i, float x, float y, float size)
     if (i >= 0 && i < EMOJI_COUNT) ui_emblem_scaled(art(SMALL, i), x, y, size);
 }
 
+void emoji_crown(float x, float y, float size)
+{
+    for (int i = 0; i < EMOJI_COUNT; i++)
+        if (!strcmp(emojis[i].code, ":crown:")) emoji_sized(i, x, y, size);
+}
+
 void emoji_small(int i, int x, int y) { emoji_small_focus(i, x, y, 0); }
 
 void emoji_small_focus(int i, int x, int y, int focused)
@@ -267,6 +273,14 @@ static void current_marker(float x, float y, float size)
     float pw = ui_text_width(word, 11) + 16;
     ui_round_rect(x + size/2 - pw/2, top - 10, pw, 17, 8, ACCENT);
     bold_centered(word, x + size/2, top - 8, 11, LABEL_INK);
+}
+
+void badge_large(int level, float cx, float cy)
+{
+    const Emblem *e = art(BADGE, badge_index(level));
+    rim_pulse(e, cx, cy, 78);
+    draw_art(e, cx, cy, BADGE_SIZE, 0, anim_time());
+    badge_label(badge_index(level), cx - BADGE_SIZE/2, cy - BADGE_SIZE/2, BADGE_SIZE, level, 0);
 }
 
 /* Ergebnisbildschirm. since = Zeitpunkt des Aufstiegs (0 = keiner): einmaliger 600-ms-Stoss. */

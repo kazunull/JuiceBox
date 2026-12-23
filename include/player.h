@@ -18,7 +18,6 @@ typedef struct {
     pthread_cond_t  resume;
 } Player;
 
-void player_levels(uint32_t *bass, uint32_t *total);
 void player_init(int user_id);
 void player_radio_mute(int mute);
 void player_play_clip(const char *path, unsigned seconds);

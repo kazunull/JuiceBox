@@ -7,12 +7,13 @@ import tempfile
 import threading
 import unittest
 from contextlib import closing, redirect_stdout
+from typing import Any
 from unittest.mock import patch
 
 import chat_server as chat
 
 
-class ChatTest(unittest.TestCase):
+class ServerCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -23,7 +24,7 @@ class ChatTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.token = self.register("Fox")
 
-    def call(self, route, data=None, token=None, status=200, headers=None):
+    def call(self, route, data=None, token=None, status=200, headers=None) -> Any:
         conn = http.client.HTTPConnection(*self.server.server_address, timeout=3)
         with closing(conn):
             headers = dict(headers or {})
@@ -51,6 +52,8 @@ class ChatTest(unittest.TestCase):
             chat.main()
             return out.getvalue()
 
+
+class ChatTest(ServerCase):
     def test_local_default_and_timeout(self):
         with patch("sys.argv", ["chat", "--db", self.path]), patch.object(chat, "Server") as server:
             chat.main()

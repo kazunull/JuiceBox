@@ -23,7 +23,7 @@
 #define SERVER CHAT_DIR "chat_server.txt"
 #define CT(de,en) (i18n_lang()==LANG_DE ? (de) : (en))
 
-typedef struct { long long id, stamp; int level; char name[17], text[641]; } ChatLine;
+typedef struct { long long id, stamp; int level; char name[17], text[641]; int crown; } ChatLine;
 enum ChatOp { IDLE, REGISTER_NAME, FETCH, SEND_TEXT, REPORT };
 static struct {
     char origin[272], token[65], muted[50][17];
@@ -148,7 +148,11 @@ static int parse_chat(void)
         /* Aeltere Server senden keinen Zeitstempel. */
         m->stamp = literal(&p,",\"stamp\":") ? positive(&p) : 0;
         if (!literal(&p,",\"text\":") ||
-            !quoted(&p,m->text,sizeof(m->text),160) || !*m->text || !literal(&p,"}")) return 0;
+            !quoted(&p,m->text,sizeof(m->text),160) || !*m->text) return 0;
+        /* Wochensieger; Server ohne Turnier senden das Feld nicht. */
+        m->crown = literal(&p,",\"crown\":1");
+        if (!m->crown) literal(&p,",\"crown\":0");
+        if (!literal(&p,"}")) return 0;
         m->level = (int)lv;
         last = m->id;
     }
@@ -200,6 +204,15 @@ static void read_account(const char *origin, char out[65], int migrate)
     if (strcmp(text,origin) || !valid_token(token)) return;
     strcpy(out,token);
     if (!sealed && migrate) write_account(origin,token);
+}
+
+int chat_credentials(char origin[272], char token[65])
+{
+    *token = 0;
+    if (!cloud_origin(origin,272)) { *origin = 0; return 0; }
+    read_account(origin,token,0);
+    if (!*token && !strcmp(chat.origin,origin)) strcpy(token,chat.token);   /* Konto nur fuer diese Sitzung */
+    return *token != 0;
 }
 
 static int save_chat(void)
@@ -298,7 +311,7 @@ int chat_preview(int back, const char **name, const char **text)
 
 void chat_leave(void)
 {
-    if (running_chat) { discard_chat=1; net_chat_cancel(); }
+    if (running_chat) { discard_chat=1; net_chat_cancel(NET_CHAT); }
     memset(&chat,0,sizeof(chat));
 }
 
@@ -309,7 +322,7 @@ void chat_shutdown(void)
         access_check.running=0;
     }
     if (running_chat) {
-        net_chat_cancel();
+        net_chat_cancel(NET_CHAT);
         pthread_join(chat_thread,NULL);
         running_chat=0;
     }
@@ -655,7 +668,7 @@ void chat_tick(int open)
     strcpy(job.token,chat.token);
     strcpy(job.body,chat.body);
     discard_chat=chat_done=0;
-    net_chat_prepare();
+    net_chat_prepare(NET_CHAT);
     running_chat=1;
     if (kz_thread_start(&chat_thread,chat_worker,NULL,KZ_THREAD_STACK,0)) {
         running_chat=0;
@@ -836,7 +849,8 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
             if (*time_buf) snprintf(level,sizeof(level),"%s · LVL %d",time_buf,m->level);
             else snprintf(level,sizeof(level),"LVL %d",m->level);
             float lw=ui_text_width(level,10);
-            ui_text(m->name,tx,ly,12,THEME_ACCENT,tw-lw-6);
+            float nw=ui_text(m->name,tx,ly,12,THEME_ACCENT,tw-lw-6-(m->crown ? 20 : 0));
+            if (m->crown) emoji_crown(tx+nw+4,ly-1,15);
             ui_text_right(level,x+w-in,ly+1,10,THEME_TEXT_DIM);
             draw_body(m,tx,tw,ly+16,1,13);
             ly-=5;

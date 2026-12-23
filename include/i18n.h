@@ -75,7 +75,6 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
     X(S_LIBRARY_SECTION, "BIBLIOTHEK", "LIBRARY") \
     X(S_SEARCH_PLACEHOLDER, "Song, Album, Session oder Version suchen …", "Search for a song, album, session or version …") \
     X(S_DEVICE_SECTION, "GERÄT", "DEVICE") \
-    X(S_DNA_DESC, "Klangmuster deiner Songs", "See the shape of your song") \
     X(S_LEVEL, "Level & Emojis", "Level & Emojis") \
     X(S_CHAT_DESC, "Mit anderen Fans schreiben", "Chat with other fans") \
     X(S_LEVEL_DESC, "18 Emojis freischalten", "Unlock 18 emojis") \
@@ -97,7 +96,7 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
     X(S_SPACE_PLAY, "Album gestartet", "Album started") \
     X(S_EXTRAS_OPEN, "Steuerkreuz  Auswählen     X  Öffnen     O  Navigation", "D-pad  Select     X  Open     O  Navigation") \
     X(S_QUIZ, "Rate den Song", "Guess the Song") \
-    X(S_QUIZ_DESC, "10 Fragen für mehr XP", "Earn XP in 10 rounds") \
+    X(S_QUIZ_DESC, "3 Leben: Wie viele Songs schaffst du?", "3 lives: how many songs can you get?") \
     X(S_QUIZ_STATS, "Runde %d / 10      Punkte %d      Serie %d", "Round %d / 10      Score %d      Streak %d") \
     X(S_QUIZ_SHORT, "1 Sekunde   /   100 Punkte", "1 second   /   100 points") \
     X(S_QUIZ_LONG, "3 Sekunden   /   50 Punkte", "3 seconds   /   50 points") \
@@ -105,13 +104,12 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
     X(S_QUIZ_YES, "Richtig!", "Correct!") \
     X(S_QUIZ_NO, "Leider falsch. Die richtige Antwort ist markiert.", "Incorrect. The correct answer is highlighted.") \
     X(S_QUIZ_ERROR, "Audio nicht verfügbar. Mit X erneut versuchen.", "Audio unavailable. Press X to retry.") \
-    X(S_QUIZ_EMPTY, "Quiz nicht verfügbar. Prüfe Katalog und lokale Wiedergabe.", "Quiz unavailable. Check the catalogue and local playback.") \
+    X(S_QUIZ_EMPTY, "Quiz nicht verfügbar. Prüfe den Katalog.", "Quiz unavailable. Check the catalogue.") \
     X(S_QUIZ_KEYS, "Steuerkreuz  Auswählen     X  Antworten     Viereck  3 Sekunden hören     O  Zurück", "D-pad  Select     X  Answer     Square  Listen for 3 seconds     O  Back") \
     X(S_QUIZ_NEXT, "X  Weiter     O  Zurück", "X  Continue     O  Back") \
     X(S_QUIZ_EXIT, "O  Zurück", "O  Back") \
-    X(S_QUIZ_RESULT, "%d Punkte     /     Bestwert %d", "%d points     /     Best score %d") \
+    X(S_QUIZ_RESULT, "%d Songs erkannt     /     Bestwert %d", "%d songs guessed     /     Best %d") \
     X(S_QUIZ_SHARE, "SHARE-Taste drücken zum Teilen", "Press SHARE to share") \
-    X(S_DNA_EMPTY, "Starte zuerst einen Titel im Player.", "Play a track in the player first.") \
     X(S_LIGHT_ON, "Licht an", "Light on") \
     X(S_LIGHT_OFF, "Licht aus", "Light off") \
     X(S_VIBE_ON, "Vibration an", "Vibration on") \
@@ -239,8 +237,8 @@ typedef enum { LANG_DE = 0, LANG_EN = 1, LANG_COUNT } Lang;
                          "Left/Right  Choose button     X  Activate     Up  Seek     Down  Volume     O  Menu") \
     X(S_H_PROGRESS,      "Links/Rechts  10 s spulen     X  Play/Pause     Runter / O  Steuerung", \
                          "Left/Right  Seek 10 s     X  Play/Pause     Down / O  Controls") \
-    X(S_H_VOLUME,        "Links/Rechts  Lautstärke     Hoch / O  Steuerung", \
-                         "Left/Right  Volume     Up / O  Controls") \
+    X(S_H_VOLUME,        "Links/Rechts  Lautstärke     Hoch / O  Steuerung     Runter  Herz, Playlist, Download", \
+                         "Left/Right  Volume     Up / O  Controls     Down  Like, playlist, download") \
     X(S_H_LETTERS,       "Links/Rechts  Buchstabe     Runter / X  Treffer     Dreieck  Texteingabe     O  Menü", \
                          "Left/Right  Letter     Down / X  Results     Triangle  Type search     O  Menu") \
     X(S_H_SETTINGS,      "Hoch/Runter  Auswahl     X  Ausführen     Links / O  Menü", \

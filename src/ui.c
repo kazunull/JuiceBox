@@ -742,30 +742,41 @@ void ui_texture(const UiTexture *t, float x, float y, float w, float h, float op
 }
 
 /* Flaechenmittel mit vormultiplizierter Deckkraft, damit keine Raender entstehen. */
-int ui_emblem_load(const char *file, int size, Emblem *out)
+int ui_texture_shrink(const UiTexture *m, int w, int h, UiTexture *out)
 {
-    UiTexture m;
-    if (ui_texture_from_file(file, &m) < 0) return 0;
-    uint32_t *px = malloc((size_t)size*size*4);
-    if (!px) { ui_texture_free(&m); return 0; }
-    for (int y = 0; y < size; y++) {
-        int y0 = y*m.h/size, y1 = (y+1)*m.h/size;
+    memset(out, 0, sizeof(*out));
+    uint32_t *px = m->px && w > 0 && h > 0 ? malloc((size_t)w*h*4) : NULL;
+    if (!px) return -1;
+    for (int y = 0; y < h; y++) {
+        int y0 = y*m->h/h, y1 = (y+1)*m->h/h;
         if (y1 <= y0) y1 = y0 + 1;
-        for (int x = 0; x < size; x++) {
-            int x0 = x*m.w/size, x1 = (x+1)*m.w/size;
+        for (int x = 0; x < w; x++) {
+            int x0 = x*m->w/w, x1 = (x+1)*m->w/w;
             if (x1 <= x0) x1 = x0 + 1;
             uint64_t a = 0, r = 0, g = 0, b = 0, n = (uint64_t)(x1-x0)*(y1-y0);
             for (int sy = y0; sy < y1; sy++)
                 for (int sx = x0; sx < x1; sx++) {
-                    uint32_t p = m.px[(size_t)sy*m.w + sx];
+                    uint32_t p = m->px[(size_t)sy*m->w + sx];
                     unsigned pa = p >> 24;
                     a += pa; r += ((p>>16)&255)*pa; g += ((p>>8)&255)*pa; b += (p&255)*pa;
                 }
-            px[y*size + x] = a ? (uint32_t)((a/n) << 24 | (r/a) << 16 | (g/a) << 8 | (b/a)) : 0;
+            px[y*w + x] = a ? (uint32_t)((a/n) << 24 | (r/a) << 16 | (g/a) << 8 | (b/a)) : 0;
         }
     }
+    out->px = px;
+    out->w = w;
+    out->h = h;
+    return 0;
+}
+
+int ui_emblem_load(const char *file, int size, Emblem *out)
+{
+    UiTexture m, small;
+    if (ui_texture_from_file(file, &m) < 0) return 0;
+    int ok = ui_texture_shrink(&m, size, size, &small) == 0;
     ui_texture_free(&m);
-    if (!emblem_build(out, px, size, size)) { free(px); out->base = NULL; return 0; }
+    if (!ok) return 0;
+    if (!emblem_build(out, small.px, size, size)) { free(small.px); out->base = NULL; return 0; }
     return 1;
 }
 
@@ -942,12 +953,11 @@ static int shape_hit(int kind, float x, float y)
         return (distance >= .061f && distance <= .112f) ||
                near_seg(x, y, .64f, .64f, .88f, .88f, .042f);
     }
-    case UI_ICON_QUIZ: case UI_ICON_DNA: case UI_ICON_LEVEL:
+    case UI_ICON_QUIZ: case UI_ICON_LEVEL:
     case UI_ICON_SLEEVES: case UI_ICON_PARTY: case UI_ICON_CHAT: {
         /* Paths on a 24-unit grid. Zero separates strokes. */
         static const unsigned char paths[][48] = {
             {3,14,3,10,5,6,9,3,15,3,19,6,21,10,21,14,0, 3,13,7,13,7,20,4,20,3,18,3,13,0, 21,13,17,13,17,20,20,20,21,18,21,13},
-            {5,2,6,6,9,10,15,14,18,18,19,22,0, 19,2,18,6,15,10,9,14,6,18,5,22,0, 6,5,18,5,0, 6,19,18,19},
             {12,2,15,9,22,10,17,15,18,22,12,18,6,22,7,15,2,10,9,9,12,2},
             {3,8,17,8,17,22,3,22,3,8,0, 7,4,21,4,21,18,0, 3,18,8,13,12,17,14,15,17,18},
             {3,3,21,3,20,9,17,13,12,15,7,13,4,9,3,3,0, 12,15,12,22,0, 7,22,17,22,0, 3,6,1,6,2,10,6,12,0, 21,6,23,6,22,10,18,12},
@@ -1067,6 +1077,23 @@ void ui_glow(float cx, float cy, float r, uint32_t rgba)
             float f = (r2 - d2) * inv;
             unsigned a = (unsigned)(0.78f * ca * f*f*f + (bayer[y&3][x&3]+0.5f)/16);
             row[x] = blend(row[x], rgb, a);
+        }
+    }
+}
+
+void ui_sheen(float x, float y, float w, float h, float r, float phase)
+{
+    int x0 = to_px(x), y0 = to_px(y), dw = to_px(w), dh = to_px(h), rad = to_px(r), band = dw/4;
+    if (x0 < 0 || y0 < 0 || x0+dw > SCREEN_W || y0+dh > SCREEN_H || band < 1) return;
+    phase -= floorf(phase);
+    int middle = (int)((dw+dh*.4f+2*band)*phase)-band;
+    for (int row = 0; row < dh; row++) {
+        int edge = row < rad ? rad-row : row >= dh-rad ? row-(dh-rad)+1 : 0;
+        int inset = edge ? rad-(int)sqrtf((float)(rad*rad-edge*edge)) : 0, at = middle-(int)(row*.4f);
+        uint32_t *line = s_back+(size_t)(y0+row)*SCREEN_W+x0;
+        for (int i = at-band > inset ? at-band : inset; i < at+band && i < dw-inset; i++) {
+            int away = i > at ? i-at : at-i;
+            line[i] = blend(line[i], 0xFFFFFF, (unsigned)(46*(band-away)/band));
         }
     }
 }
@@ -1738,9 +1765,9 @@ void ui_draw_sidebar_status(const char *label, int state)
 /* Top-Navigation + Mini-Player (neues Layout)                         */
 /* ------------------------------------------------------------------ */
 
-static void sidebar_heart(float cx, float cy, uint32_t ink)
+void ui_heart(float cx, float cy, float size, uint32_t ink)
 {
-    int r = to_px(6.5f);
+    int r = to_px(size);
     for (int dy = -r; dy <= r; dy++)
         for (int dx = -r; dx <= r; dx++) {
             float x = dx*1.25f/r, y = .15f - dy*1.25f/r, q = x*x + y*y - 1;
@@ -1803,7 +1830,7 @@ void ui_draw_shell(int active_tab, int focused, const char *const *tabs, int tab
         const UiIcon icons[] = {UI_ICON_HOME, UI_ICON_LIST, UI_ICON_ALBUM, UI_ICON_NOTE /* Herz, s.u. */, UI_ICON_LIST,
                                UI_ICON_NOTE, UI_ICON_RADIO, UI_ICON_SEARCH, UI_ICON_FOLDER,
                                UI_ICON_PLAY, UI_ICON_EXTRAS, UI_ICON_LIST, UI_ICON_SEARCH};
-        if (i == 3) sidebar_heart(29.5f, y + 16.5f, i == active_tab ? THEME_FOCUS : THEME_TEXT_DIM);
+        if (i == 3) ui_heart(29.5f, y + 16.5f, 6.5f, i == active_tab ? THEME_FOCUS : THEME_TEXT_DIM);
         else if (i < (int)(sizeof(icons) / sizeof(icons[0])))
             ui_icon(icons[i], 23, y + 10, 13, i == active_tab ? THEME_FOCUS : THEME_TEXT_DIM);
         ui_text(tabs[i], 45, y + 8, 15, i == active_tab ? THEME_TEXT : THEME_TEXT_DIM,
@@ -1966,3 +1993,13 @@ void ui_draw_miniplayer(const UiTexture *cover, const char *title, const char *s
 }
 
 #include "now_playing_ui.inc"
+
+void ui_info_panel(const char *title, const char *const *lines, int count)
+{
+    float h = 110+count*36, y = 340-h/2;
+    ui_rect(0, 0, UI_W, UI_H, 0x000000B8u);
+    ui_round_rect(270, y, 740, h, 18, 0x0D1415FFu);
+    ui_round_outline(270, y, 740, h, 18, 1, THEME_DIVIDER);
+    ui_text(title, 306, y+28, 28, THEME_TEXT, 668);
+    for (int i = 0; i < count; i++) ui_text(lines[i], 306, y+80+i*36, 18, THEME_TEXT_DIM, 668);
+}

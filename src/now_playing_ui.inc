@@ -10,7 +10,7 @@ static struct {
     uint64_t opened, moved, changed, last_tick;
     unsigned serial, art_id;
     const uint32_t *pixels;
-    int paused, focus, liked, old, active, dx, dy, settled, manual, still, instant, loading;
+    int paused, focus, liked, old, active, dx, dy, settled, manual, still, instant, loading, toast;
     int last_fill[2], last_row, last_opacity, last_offset, last_manual, last_anchor;
     float start, target, offset;
     char title[384], meta[320];
@@ -180,8 +180,9 @@ void np_draw(const NowPlaying *v)
     int dy=6+(v->still ? 0 : (int)lrintf(6*cosf(phase)));
     int full=art || layout || !np_ui.settled || !settled || np_ui.dx!=dx || np_ui.dy!=dy ||
              np_ui.focus!=v->focus || np_ui.liked!=v->liked || np_ui.still!=v->still;
+    int strip=v->toast || np_ui.toast ? NP_BASE+1 : NP_BOTTOM-5;   /* Meldung liegt unter den Lyrics und muss wieder weg */
     np_ui.pixels=px; np_ui.art_id=v->cover_id; np_ui.paused=v->paused;
-    np_ui.focus=v->focus; np_ui.liked=v->liked; np_ui.still=v->still;
+    np_ui.focus=v->focus; np_ui.liked=v->liked; np_ui.still=v->still; np_ui.toast=v->toast;
     np_ui.dx=dx; np_ui.dy=dy; np_ui.settled=settled;
     /* s_back persists across flips. Erase only the lyrics panel between
      * drift steps. The footer and mini-player are repainted by their owners. */
@@ -197,7 +198,7 @@ void np_draw(const NowPlaying *v)
         np_cover((int)lrintf(27+387*flip),(int)lrintf(954-784*flip),d,
                  v->still ? alpha : 1,alpha*flip,v->focus==NP_COVER);
         np_chrome(v,alpha,text,v->still ? 0 : (int)(12*(1-text)));
-    } else for (int y=NP_BOTTOM-5;y<NP_BOTTOM;y++)
+    } else for (int y=strip;y<NP_BOTTOM;y++)
         memcpy(s_back+y*SCREEN_W,np_bg[y+dy]+dx,SCREEN_W*4);
     np_panel(v,alpha,age,layout || v->jumped,full);
 }

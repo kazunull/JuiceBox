@@ -7,6 +7,8 @@ void chat_tick(int open);
 void chat_shutdown(void);
 /* 1 permitted or server unreachable, 0 awaiting server reply, -1 permanently banned. */
 int chat_app_access(void);
+/* Serveradresse und Konto fuer das Turnier; 0 ohne Konto, origin leer ohne Server. */
+int chat_credentials(char origin[272], char token[65]);
 void chat_panel_draw(float x, float y, float w, float h, int focused);
 void chat_overlay_draw(void);
 void chat_panel_open(int select);

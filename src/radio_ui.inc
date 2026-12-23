@@ -104,7 +104,8 @@ static void draw_radio_tab(void)
     fm_ring(power-5, 65, 138, 24, 9, RF_POWER);
     ui_round_rect(power, 69, 30, 16, 8, on ? fm_accent : 0x303030ff);
     ui_circle(power+(on ? 22 : 8), 77, 5.5f, on ? 0x101010ff : fm_text);
-    ui_text(on ? KZ_TR("Sendung läuft", "On air") : KZ_TR("Radio aus", "Radio off"), power+39, 70, 11, fm_dim, 95);
+    ui_text(live_mode ? on ? KZ_TR("Sendung läuft", "On air") : KZ_TR("Radio aus", "Radio off") :
+            on ? KZ_TR("Auto-DJ läuft", "Auto-DJ on") : KZ_TR("Auto-DJ aus", "Auto-DJ off"), power+39, 70, 11, fm_dim, 95);
 
     for (int i = 0; i < 2; i++) {
         float mx = x+i*86;
@@ -144,8 +145,8 @@ static void draw_radio_tab(void)
     int buffering = on && (fm.waiting || ST->buffering || (live && !g_radio.status));
     if (!on) {
         if (art && art->px) ui_texture(art, ax, cy, 200, 200, .4f);
-        ui_text_centered(KZ_TR("Radio aus", "Radio off"), x+sw/2, y+92, 24, fm_dim);
-        fm_button(KZ_TR("999 FM starten", "Start 999 FM"), x+sw/2-68, y+144, 136, RF_ACTION, 1);
+        ui_text_centered(live_mode ? KZ_TR("Radio aus", "Radio off") : KZ_TR("Auto-DJ aus", "Auto-DJ off"), x+sw/2, y+92, 24, fm_dim);
+        fm_button(live_mode ? KZ_TR("Live-Radio starten", "Start live radio") : KZ_TR("Auto-DJ starten", "Start Auto-DJ"), x+sw/2-68, y+144, 136, RF_ACTION, 1);
     } else {
         if (buffering) ui_round_rect(ax, cy, 200, 200, 8, 0x212121ff);
         else {

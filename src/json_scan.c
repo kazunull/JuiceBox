@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include "json_scan.h"
@@ -118,4 +119,31 @@ const char *js_field(const char *object, const char *end, const char *key)
     return NULL;
 }
 
+const char *js_list_first(const char *p, const char *end)
+{
+    return p && *p == '[' ? js_ws(p+1, end) : NULL;
+}
 
+const char *js_list_next(const char *p, const char *end)
+{
+    p = js_skip_value(p, end);
+    if (!p) return NULL;
+    p = js_ws(p, end);
+    if (*p == ',') return js_ws(p+1, end);
+    return *p == ']' ? p : NULL;
+}
+
+int js_int(const char *p, int min, int max, int *out)
+{
+    if (!p) return 0;
+    char *stop;
+    long v = strtol(p, &stop, 10);
+    if (stop == p || v < min || v > max || !strchr(",]}", *stop) || !*stop) return 0;
+    *out = (int)v;
+    return 1;
+}
+
+int js_text(const char *p, const char *end, char *out, size_t size)
+{
+    return p && js_string(p, end, out, size) && *out;
+}

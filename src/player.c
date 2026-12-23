@@ -530,32 +530,6 @@ static int open_music_port(void)
 #endif
 }
 
-#ifndef KZ_BGM_MODULE
-/* One atomic snapshot. Only the audio thread owns the filter history. */
-static uint64_t levels;
-static void measure_block(void)
-{
-    static int low[2];
-    uint64_t bass = 0, total = 0;
-    for (int i = 0; i < OUT_FRAMES * 2; i++) {
-        int sample = s_block[i], *lp = &low[i & 1];
-        /* 1 - exp(-2*pi*150/48000) ~= 20/1024. */
-        *lp += (sample - *lp) * 20 / 1024;
-        bass += *lp * *lp;
-        total += sample * sample;
-    }
-    const unsigned n = OUT_FRAMES * 2;
-    __atomic_store_n(&levels, ((bass/n) << 32) | (total/n), __ATOMIC_RELAXED);
-}
-
-void player_levels(uint32_t *bass, uint32_t *total)
-{
-    uint64_t block = __atomic_exchange_n(&levels, 0, __ATOMIC_RELAXED);
-    *bass = block >> 32;
-    *total = (uint32_t)block;
-}
-#endif
-
 static int output_block(const int16_t *src)
 {
     pthread_mutex_lock(&g_player.lock);
@@ -572,9 +546,6 @@ static int output_block(const int16_t *src)
             s_block[i] = (int16_t)(((int32_t)src[i] * vol) >> 15);
     }
     unsigned valid = clip_trim(s_block, OUT_FRAMES, s_frames_out, s_limit);
-#ifndef KZ_BGM_MODULE
-    measure_block();
-#endif
 #ifdef KZ_CUSTOM_CORE
     int rc = sceCustomMusicCoreBgmOutput(s_block);
     if (rc < 0) {

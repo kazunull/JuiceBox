@@ -15,7 +15,7 @@ int main(int argc, char **argv)
 {
     const char *output = argc > 1 ? argv[1] : "dist/preview_home.png";
     int width = 0, height = 0;
-    const char *modes[] = {"home","profile","radio","lyrics","extras","reserved","quiz","dna","level","universe","party","result","chat","stress","radio_on","radio_off","radio_empty","radio_queue","radio_motion","radio_lyrics","radio_chat","favorites","chat_panel","chat_keys","settings"};
+    const char *modes[] = {"home","profile","radio","lyrics","extras","reserved","quiz","unused","level","universe","party","result","chat","stress","radio_on","radio_off","radio_empty","radio_queue","radio_motion","radio_lyrics","radio_chat","favorites","chat_panel","chat_keys","settings","cup","cup_quiz","cards","cards_pack","cards_reveal"};
     int mode = argc > 2 && !std::strcmp(argv[2], "stress") ? 13 : 0;
     if (argc > 2)
         for (int i = 0; i < int(sizeof(modes)/sizeof(modes[0])); ++i)

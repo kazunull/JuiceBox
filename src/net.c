@@ -304,22 +304,22 @@ static int net_url_allowed(const char *url, const char *target, int64_t range_st
            !strpbrk(target, "\r\n");
 }
 
-/* Single chat worker. Serialize abort with unpublishing the request ID before deletion. */
+/* One worker each for chat, tournament and card collection. Serialize abort with unpublishing the request ID before deletion. */
 static pthread_mutex_t chat_lock = PTHREAD_MUTEX_INITIALIZER;
-static int chat_req, cancelled;
+static struct { int req, cancelled; } chat_slot[NET_SLOTS];
 
-void net_chat_prepare(void)
+void net_chat_prepare(int slot)
 {
     pthread_mutex_lock(&chat_lock);
-    cancelled = 0;
+    chat_slot[slot].cancelled = 0;
     pthread_mutex_unlock(&chat_lock);
 }
 
-void net_chat_cancel(void)
+void net_chat_cancel(int slot)
 {
     pthread_mutex_lock(&chat_lock);
-    cancelled = 1;
-    net_abort(chat_req);
+    chat_slot[slot].cancelled = 1;
+    net_abort(chat_slot[slot].req);
     pthread_mutex_unlock(&chat_lock);
 }
 
@@ -360,6 +360,7 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     NetStream s = {0};
     int status = 0, redirect = 1;
     size_t used = 0, len = body ? strlen(body) : 0;
+    const int slot = !strncmp(path,"/cup",4) ? NET_CUP : !strncmp(path,"/cards",6) ? NET_CARDS : NET_CHAT;
     const int chat = strcmp(path,"/songreport") && strcmp(path,"/blocked") && strcmp(path,"/access");
     int n = snprintf(url,sizeof(url),"%s%s",origin,path);
     if (!s_inited || n<0 || n>=sizeof(url) || len>1400 || cap<2 ||
@@ -392,8 +393,8 @@ int net_chat(const char *origin, const char *path, const char *token, const char
         if (sceHttpAddRequestHeader(s.req,"Authorization",auth,NET_HEADER_OVERWRITE)<0) goto done;
     }
     pthread_mutex_lock(&chat_lock);
-    int stop = chat && cancelled;
-    if (chat && !stop) chat_req = s.req;
+    int stop = chat && chat_slot[slot].cancelled;
+    if (chat && !stop) chat_slot[slot].req = s.req;
     pthread_mutex_unlock(&chat_lock);
     if (stop || sceHttpSendRequest(s.req,body,len)<0 || sceHttpGetStatusCode(s.req,&status)<0) {
         status = 0;
@@ -413,7 +414,7 @@ int net_chat(const char *origin, const char *path, const char *token, const char
 done:
     if (chat) {
         pthread_mutex_lock(&chat_lock);
-        chat_req = 0;
+        chat_slot[slot].req = 0;
         pthread_mutex_unlock(&chat_lock);
     }
     net_close(&s);

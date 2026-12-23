@@ -20,6 +20,25 @@ static void on_core_event(const char *type, const char *name, const char *payloa
            type ? type : "?", name ? name : "?", payload != NULL);
 }
 
+int core_bg_enabled(void)
+{
+    FILE *f = fopen("/data/kazumusic_cred_patch.txt", "rb");
+    if (f) { fclose(f); return 1; }
+    return 0;
+}
+
+void core_bg_set(int enable)
+{
+    if (enable) {
+        FILE *f = fopen("/data/kazumusic_cred_patch.txt", "wb");
+        if (f) { fclose(f); kz_log("[core] Hintergrundwiedergabe aktiviert (Flag-Datei angelegt)"); }
+        else kz_log("[core] Flag-Datei konnte nicht angelegt werden");
+    } else {
+        remove("/data/kazumusic_cred_patch.txt");
+        kz_log("[core] Hintergrundwiedergabe deaktiviert (Flag-Datei entfernt)");
+    }
+}
+
 void core_register_customcore(void)
 {
     int rc = sceSysmoduleLoadModule(0xf8);   /* libSceCustomMusicService */

@@ -162,6 +162,54 @@ static void fm_finish_local(void)
     fm.started = 0;
 }
 
+/* Laufender Titel, sichtbare Vorschau und Reserve fuer die Zeit, in der ein Spiel die App ersetzt. */
+enum { FM_AHEAD = 40 };
+static int fm_send(void)
+{
+    const char *paths[FM_AHEAD] = {fm.track.path};
+    int n = 1;
+    for (int i = 0; i < fm.count; i++) paths[n++] = g_tracks[fm.queue[i]].path;
+    for (int tries = 0; fm.pool_count && tries < 10*FM_AHEAD && n < FM_AHEAD; tries++) {
+        fm.rng = fm.rng*1664525u+1013904223u;
+        const ApiTrack *track = &g_tracks[fm.pool[(fm.rng >> 8) % (unsigned)fm.pool_count]];
+        if (!music_track_path(track->path) || fm_unwanted(track, track->title) || radio_excluded(fm_key(track))) continue;
+        int i = 0;
+        while (i < n && strcmp(paths[i], track->path)) i++;
+        if (i == n) paths[n++] = track->path;
+    }
+    fm.followed = 1;
+    return remote_radio_play(paths, n, fm.track.title);
+}
+
+/* Der Companion hat ohne die App weitergeschaltet, oder die App startet neben laufendem Auto-DJ. */
+static void fm_follow(void)
+{
+    char path[sizeof(fm.track.path)];
+    int pos = remote_radio_active();
+    if (!pos) fm.followed = 0;
+    if (!pos || pos == fm.followed || !g_archive_count) return;
+    fm.followed = pos;
+    if (!remote_radio_path(pos-1, path, sizeof(path))) return;
+    int index = 0;
+    while (index < g_archive_count && strcmp(g_tracks[index].path, path)) index++;
+    if (index == g_archive_count) return;
+    fm_finish_local();
+    if (fm.station == RADIO_LIVE) fm.station = RADIO_ALL;
+    if (!fm.pool_count) fm_pool();
+    for (int i = 0; i < fm.count; i++)
+        if (fm.queue[i] == index) {
+            fm.count -= i+1;
+            memmove(fm.queue, fm.queue+i+1, (size_t)fm.count*sizeof(fm.queue[0]));
+            break;
+        }
+    fm.track = g_tracks[index];
+    fm.started = 1;
+    fm.waiting = 0;
+    fm_fill();
+    fm.changed = sceKernelGetProcessTime();
+    fm.revision++;
+}
+
 static void fm_advance(void)
 {
     int was_local = fm.started;
@@ -175,13 +223,12 @@ static void fm_advance(void)
         if (!fm.count) {
             if (was_local || ST->radio) remote_send("stop");
             toast(KZ_TR("Keine weiteren Titel verfügbar", "No more tracks available"));
-        } else if (remote_mode() != REMOTE_LOCAL) {
-            toast(KZ_TR("Auto-DJ ist im lokalen Player verfügbar", "Auto-DJ is available in the local player"));
         } else {
             fm.track = g_tracks[fm.queue[0]];
             memmove(fm.queue, fm.queue+1, (size_t)(--fm.count)*sizeof(fm.queue[0]));
-            fm.started = engine_radio_track(fm.track.path, fm.track.title);
+            fm.started = 1;                             /* fm_fill laesst den laufenden Titel aus */
             fm_fill();
+            fm.started = fm_send();
         }
     }
     fm.changed = sceKernelGetProcessTime();
@@ -214,7 +261,8 @@ static void fm_tick(int catalog_changed)
         fm.changed = sceKernelGetProcessTime();
         fm.revision++;
     }
-    if (fm.started && !engine_radio_active()) fm_finish_local();
+    fm_follow();
+    if (fm.started && !remote_radio_active()) fm_finish_local();
     else if (fm.started && ST->state == PLAYER_STOPPED) fm_advance();
     if (fm.waiting && (fm.count || g.cat_error < 0 ||
                        (g_archive_count && (fm.station != RADIO_CHARTS || !charts_loading()))))
@@ -272,10 +320,6 @@ static int fm_focusable(int item)
 static void fm_select_station(int station)
 {
     if (fm.station == station) return;
-    if (ST->radio && station != RADIO_LIVE && remote_mode() != REMOTE_LOCAL) {
-        toast(KZ_TR("Auto-DJ ist im lokalen Player verfügbar", "Auto-DJ is available in the local player"));
-        return;
-    }
     int on = fm_on();
     fm.station = station;
     if (station == RADIO_CHARTS) charts_enter();

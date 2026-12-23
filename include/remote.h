@@ -49,6 +49,16 @@ const EngineStatus *remote_status(void);
 /* Warteschlange = Katalog. Schreibt queue.txt nur bei Aenderung. */
 void remote_set_queue(const ApiTrack *tracks, int count);
 
+/* 1 oder 3 Sekunden eines Songs ausserhalb der Warteschlange, lokal oder im Companion. */
+void remote_clip(const char *path, unsigned seconds);
+int  remote_clip_state(void);         /* CLIP_* */
+void remote_clip_stop(void);
+
+/* Auto-DJ: paths[0] sofort, der Rest nur, falls der Companion ohne die App weiterspielt. */
+int  remote_radio_play(const char *const *paths, int count, const char *title);
+int  remote_radio_active(void);       /* 0 = aus, sonst 1 + Position in der Liste */
+int  remote_radio_path(int pos, char *out, int size);
+
 /* Plugin-Verwaltung (reine Dateioperationen). */
 int  remote_plugin_installed(void);   /* 1 = in plugins.ini eingetragen und Datei da */
 int  remote_plugin_state(void);       /* zuletzt bekannter Stand ohne Dateizugriff */

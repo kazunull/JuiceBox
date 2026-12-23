@@ -4,18 +4,22 @@ static const char *mock_page =
     "{\"messages\":[{\"id\":11,\"name\":\"Nova\",\"level\":7,\"stamp\":1700000011,\"text\":\"Wer ist heute bei der WRLD Party dabei? :think:\"},"
     "{\"id\":12,\"name\":\"Skyline\",\"level\":3,\"stamp\":1700000012,\"text\":\"Ich bin dabei! :juice: Mein erster Song ist schon in der Warteschlange.\"},"
     "{\"id\":13,\"name\":\"Echo_99\",\"level\":10,\"stamp\":1700000013,\"text\":\"Ich starte gleich noch eine Runde im Quiz. Mir fehlen nur ein paar Punkte bis zum nächsten Level. Wer spielt mit? Wir starten in fünf Minuten. :heartbreak:\"},"
-    "{\"id\":14,\"name\":\"Wave\",\"level\":5,\"stamp\":1700000014,\"text\":\"Bin bereit :world: :think:   Mein Tipp für die nächste Runde: Kopfhörer auf!\"}]}";
+    "{\"id\":14,\"name\":\"Wave\",\"level\":5,\"stamp\":1700000014,\"text\":\"Bin bereit :world: :think:   Mein Tipp für die nächste Runde: Kopfhörer auf!\",\"crown\":1}]}";
 static int mock_status=200, calls_chat, cancelled_chat;
 static const char *mock_reply;
 static char last_post[1500];
-void net_chat_prepare(void) {}
-void net_chat_cancel(void) { cancelled_chat++; }
+void net_chat_prepare(int slot) {}
+void net_chat_cancel(int slot) { cancelled_chat++; }
+static int mock_cup(const char *path, const char *token, const char *body, char *out, size_t cap);
+static int mock_cards(const char *path, const char *token, const char *body, char *out, size_t cap);
 int net_chat(const char *origin,const char *path,const char *token,const char *body,char *out,size_t cap)
 {
     char url[384];
     snprintf(url,sizeof(url),"%s%s",origin,path);
     assert(chat_target(origin,url,body!=NULL));
     assert(!strcmp(origin,"https://chat.example"));
+    if (!strncmp(path,"/cup",4)) return mock_cup(path,token,body,out,cap);
+    if (!strncmp(path,"/cards",6)) return mock_cards(path,token,body,out,cap);
     calls_chat++;
     if (!strcmp(path,"/register")) {
         assert(!*token && !strcmp(body,"{\"name\":\"Wave\"}"));
@@ -219,6 +223,11 @@ static void check_chat(void)
     assert(chat.count==1 && !strcmp(chat.rows[0].text,"%n%s\"") && chat.rows[0].stamp==1);
     chat_poll_test("{\"messages\":[{\"id\":1,\"name\":\"Fox\",\"level\":1,\"text\":\"alt\"}]}");
     assert(chat.count==1 && !strcmp(chat.rows[0].text,"alt") && !chat.rows[0].stamp);
+    chat_poll_test("{\"messages\":[{\"id\":1,\"name\":\"Fox\",\"level\":1,\"stamp\":1,\"text\":\"a\",\"crown\":1},"
+                   "{\"id\":2,\"name\":\"Owl\",\"level\":1,\"stamp\":1,\"text\":\"b\",\"crown\":0}]}");
+    assert(chat.count==2 && chat.rows[0].crown && !chat.rows[1].crown);
+    chat_poll_test("{\"messages\":[{\"id\":3,\"name\":\"Fox\",\"level\":1,\"stamp\":1,\"text\":\"a\",\"crown\":2}]}");
+    assert(chat.count==2);
     chat_poll_test(mock_page);
     chat.older=1;                                      /* setzt sonst das Zeichnen */
     handle_input(0,ORBIS_PAD_BUTTON_UP,0);

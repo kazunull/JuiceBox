@@ -61,6 +61,10 @@ static int    s_repeat = 0;
 
 static int    s_radio, s_clip_active, s_auto_dj;
 static uint64_t s_radio_retry;
+static int    s_hold, s_wait, s_dj_pos;
+#ifdef KZ_BGM_MODULE
+static uint64_t s_wait_at, s_dj_end;
+#endif
 static unsigned s_rand = 12345;
 
 unsigned engine_hash(const void *data, unsigned len, unsigned h)
@@ -181,7 +185,7 @@ static void play_index(int i)
 {
     const char *p = path_at(i);
     if (!p) return;
-    s_radio = s_auto_dj = 0;
+    s_radio = s_auto_dj = s_wait = 0;
     s_clip_active = 0;
     s_index = i;
     kz_log("[engine] play index=%d", i);
@@ -219,6 +223,21 @@ void engine_shutdown(void)
     s_count = 0;
 }
 
+/* Pfade sind laenger als eine Befehlszeile, darum gehen sie zeilenweise ueber Dateien. */
+int engine_path_line(const char *name, int line, char *out, int size)
+{
+    char file[128], text[sizeof(((Player *)0)->current_path)+2];
+    int ok = 0;
+    snprintf(file, sizeof(file), "%s/%s", KZ_DIR, name);
+    FILE *f = fopen(file, "rb");
+    if (!f) return 0;
+    for (int i = 0; i <= line; i++) ok = fgets(text, sizeof(text), f) != NULL;
+    fclose(f);
+    if (!ok) return 0;
+    text[strcspn(text, "\r\n")] = '\0';
+    return *text && snprintf(out, (size_t)size, "%s", text) < size;
+}
+
 /* App-only playback outside the queue. Never replace its index or options. */
 static int clip_state;
 int engine_clip_state(void) { return clip_state; }
@@ -239,16 +258,39 @@ void engine_clip(const char *path, unsigned seconds)
         clip_state = CLIP_FAILED;
         return;
     }
-    s_radio = s_auto_dj = 0;
+    s_radio = s_auto_dj = s_wait = 0;
     s_clip_active = 1;
     clip_state = CLIP_PLAYING;
     player_play_clip(path, seconds);
 }
 
+#ifdef KZ_BGM_MODULE
+static void clip_from_file(unsigned seconds)
+{
+    char path[sizeof(((Player *)0)->current_path)];
+    if (!engine_path_line("clip.txt", 0, path, sizeof(path))) path[0] = '\0';
+    engine_clip(path, seconds);
+}
+
+/* Auto-DJ ohne die App (Spiel laeuft): die Liste steht in dj.txt. */
+static int dj_play(int pos)
+{
+    char path[sizeof(((Player *)0)->current_path)];
+    s_dj_end = 0;
+    if (!engine_path_line("dj.txt", pos, path, sizeof(path)) || !engine_radio_track(path, "")) {
+        kz_log("[radio] auto-dj list ends at %d", pos);
+        s_auto_dj = 0;
+        return 0;
+    }
+    s_dj_pos = pos;
+    return 1;
+}
+#endif
+
 int engine_radio_track(const char *path, const char *title)
 {
     if (!music_track_path(path)) return 0;
-    s_clip_active = s_radio = 0;
+    s_clip_active = s_radio = s_wait = 0;
     s_auto_dj = 1;
     player_set_meta(title, -1);
     player_play(path);
@@ -268,8 +310,17 @@ void engine_command(const char *cmd)
         if (s_radio && have == 2) player_radio_mute(arg > 0);
         return;
     }
+#ifdef KZ_BGM_MODULE
+    if (!strcmp(word, "clip") && have == 2) { clip_from_file((unsigned)arg); return; }
+    if (!strcmp(word, "clipstop")) { engine_clip_stop(); return; }
+    if (!strcmp(word, "dj")) { dj_play(0); return; }
+    if (!strcmp(word, "hold") && have == 2) { s_hold = arg != 0; return; }
+    /* Schnellmenue bei laufendem Auto-DJ */
+    if (s_auto_dj && !strcmp(word, "next")) { if (!dj_play(s_dj_pos + 1)) player_stop(); return; }
+    if (s_auto_dj && !strcmp(word, "prev")) { player_seek(0.0); return; }
+#endif
     if (!strcmp(word, "radio")) {
-        s_clip_active = s_auto_dj = 0;
+        s_clip_active = s_auto_dj = s_wait = 0;
         s_radio = 1;
         s_radio_retry = 0;
         s_index = -1;
@@ -277,7 +328,7 @@ void engine_command(const char *cmd)
         player_play(RADIO_STREAM_URL);
         kz_log("[radio] tune in");
     } else if (!strcmp(word, "stop") || (s_radio && !strcmp(word, "toggle"))) {
-        s_clip_active = s_radio = s_auto_dj = 0;
+        s_clip_active = s_radio = s_auto_dj = s_wait = 0;
         player_stop();
     } else if (s_radio && (!strcmp(word, "next") || !strcmp(word, "prev") ||
                            !strcmp(word, "seek") || !strcmp(word, "pause") ||
@@ -322,6 +373,8 @@ void engine_command(const char *cmd)
 
 void engine_tick(void)
 {
+    /* Ein anderer Befehl (z. B. aus dem Schnellmenue) hat den Ausschnitt verdraengt. */
+    if (!s_clip_active && clip_state == CLIP_PLAYING) clip_state = CLIP_FAILED;
     if (s_clip_active) {
         if (player_get_state() == PLAYER_STOPPED) {
             int done = player_take_finished();
@@ -349,8 +402,21 @@ void engine_tick(void)
     if (s_auto_dj) {
         player_take_finished();
         player_take_failed();
+#ifdef KZ_BGM_MODULE
+        /* Ist die App offen, startet sie den naechsten Titel; sonst nach kurzer Pause selbst. */
+        if (player_get_state() != PLAYER_STOPPED) s_dj_end = 0;
+        else if (!s_dj_end) s_dj_end = sceKernelGetProcessTime();
+        else if (sceKernelGetProcessTime() - s_dj_end > 1500000) dj_play(s_dj_pos + 1);
+#endif
         return;
     }
+#ifdef KZ_BGM_MODULE
+    /* Die App ist waehrend der Party verschwunden: normal weiterspielen. */
+    if (s_wait && sceKernelGetProcessTime() - s_wait_at > 2000000) {
+        s_hold = 0;
+        play_index(s_wait - 1);
+    }
+#endif
     if (player_take_finished()) {
 
         int next = s_repeat && s_index >= 0 ? s_index : step_index(+1);
@@ -359,6 +425,12 @@ void engine_tick(void)
         int choice = party_next(next, &path);
         if (choice >= 0 && choice < s_count && path && !strcmp(path_at(choice), path))
             next = choice;
+#else
+        if (s_hold && next >= 0) {
+            s_wait = 1 + next;
+            s_wait_at = sceKernelGetProcessTime();
+            return;
+        }
 #endif
         play_index(next);
     }
@@ -380,6 +452,10 @@ void engine_get_status(EngineStatus *st)
     st->shuffle = s_shuffle;
     st->repeat = s_repeat;
     st->radio = s_radio;
+    st->clip = clip_state;
+    st->dj = s_auto_dj ? 1 + s_dj_pos : 0;
+    st->hold = s_hold;
+    st->wait = s_wait;
     st->buffering = player_is_buffering();
     st->lag_ms = player_lag_ms();
     player_get_status(st->msg, sizeof(st->msg));
@@ -401,7 +477,8 @@ int engine_write_status_file(const EngineStatus *st)
                "pos=%.2f\ndur=%.2f\nvol=%d\nshuffle=%d\nrepeat=%d\nbuf=%d\nphase=%s\nport=%d\nmsg=%s\n",
             st->version, st->seq_done, st->alive, st->state, st->index, st->count, st->qhash,
             st->pos, st->dur, st->volume, st->shuffle, st->repeat, st->buffering, st->phase, st->port, st->msg);
-    fprintf(f, "lag=%d\nradio=%d\n", st->lag_ms, st->radio);
+    fprintf(f, "lag=%d\nradio=%d\nclip=%d\ndj=%d\nhold=%d\nwait=%d\n", st->lag_ms, st->radio, st->clip,
+            st->dj, st->hold, st->wait);
     int failed = ferror(f);
     if (fclose(f) != 0 || failed) { remove(tmp); return -1; }
     kz_make_public(tmp, 0);
@@ -444,6 +521,10 @@ int engine_read_status_at(const char *dir, EngineStatus *st)
             else if (!strcmp(k, "shuffle")) st->shuffle = atoi(v);
             else if (!strcmp(k, "repeat"))  st->repeat = atoi(v);
             else if (!strcmp(k, "radio"))   st->radio = atoi(v);
+            else if (!strcmp(k, "clip"))    st->clip = atoi(v);
+            else if (!strcmp(k, "dj"))      st->dj = atoi(v);
+            else if (!strcmp(k, "hold"))    st->hold = atoi(v);
+            else if (!strcmp(k, "wait"))    st->wait = atoi(v);
             else if (!strcmp(k, "lag"))     st->lag_ms = atoi(v);
             else if (!strcmp(k, "buf"))     st->buffering = atoi(v);
             else if (!strcmp(k, "msg"))     snprintf(st->msg, sizeof(st->msg), "%s", v);

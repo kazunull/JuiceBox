@@ -53,6 +53,8 @@
 #include "jb_trace.inc"
 #include "party.h"
 #include "quiz.h"
+#include "cards.h"
+#include "cup.h"
 #include "music_api.h"
 #include "vault.h"
 #include "radio.h"
@@ -64,7 +66,8 @@
 
 enum { TAB_HOME, TAB_LIBRARY, TAB_ALBUMS, TAB_FAVORITES, TAB_TRACKER, TAB_CHARTS, TAB_RADIO, TAB_SEARCH, TAB_DOWNLOADS, TAB_PLAYER, TAB_EXTRAS, TAB_SETTINGS, TAB_DISCOVER, TAB_COUNT };
 static const StrId k_tab_ids[TAB_COUNT] = { S_TAB_HOME, S_TAB_LIBRARY, S_TAB_ALBUMS, S_TAB_FAVORITES, S_TAB_TRACKER, S_TAB_CHARTS, S_TAB_RADIO, S_TAB_SEARCH, S_TAB_DOWNLOADS, S_TAB_PLAYER, S_TAB_EXTRAS, S_TAB_SETTINGS, S_TAB_DISCOVER };
-#define COVER_SLOTS VAULT_VISIBLE
+#define COVER_SLOTS CARDS_COVERS
+_Static_assert(COVER_SLOTS >= VAULT_VISIBLE, "Tracker cover capacity");
 #define PLAYER_LIST_H 478
 static int show_lyrics;
 #define LIBRARY_LIST_H 440
@@ -289,7 +292,7 @@ static void cover_request(const char *path)
 /* App-Zustand                                                         */
 /* ------------------------------------------------------------------ */
 
-#define SETTINGS_ITEMS 7
+#define SETTINGS_ITEMS 8
 
 enum { F_NAV, F_LIST, F_CONTROLS, F_PROGRESS, F_VOLUME, F_LETTERS, F_SETTINGS, F_DOWNLOADS, F_HOME, F_MINI, F_DISCOVER, F_TRACKER, F_CHARTS, F_EXTRAS, F_RADIO, F_FAVORITES,
        F_PROFILE_ICON, F_PROFILE };
@@ -365,7 +368,7 @@ enum { RF_POWER, RF_AUTO, RF_LIVE, RF_STATION, RF_ACTION = RF_STATION+RADIO_STAT
 enum { FM_HISTORY_COVERS = 5 };
 static struct {
     int station, focus, menu, expanded, started, waiting;
-    int pool[API_MAX_TRACKS], pool_count, queue[RADIO_QUEUE], count;
+    int pool[API_MAX_TRACKS], pool_count, queue[RADIO_QUEUE], count, followed;
     unsigned revision, rng;
     uint64_t changed, inserted, expanded_at;
     ApiTrack track;
@@ -464,6 +467,12 @@ static int visible_paths(const char **paths, char tracker_paths[][128])
     int start, end, rows, count;
     if (extras_active() == EXTRA_SPACE)
         return universe_paths(paths, COVER_SLOTS, g.visible_covers);
+    if (cards_active()) return cards_paths(paths, tracker_paths);
+    if (*cup_favorite()) {
+        snprintf(tracker_paths[0], 128, "@id:%s", cup_favorite());
+        paths[0] = tracker_paths[0];
+        return 1;
+    }
     if (g.tab == TAB_HOME) {
         home_update();
         for (int i = 0; i < HS_COUNT; ++i) paths[i] = home.songs[i] ? home.songs[i]->cover_key : "";
@@ -746,7 +755,7 @@ static void toggle_or_play(int index)
  * unser Katalog ist) und bei Trackwechsel das Cover anfordern. */
 static const ApiTrack *now_playing_track(void)
 {
-    if (fm.started && engine_radio_active() && ST->state != PLAYER_STOPPED) return &fm.track;
+    if (fm.started && remote_radio_active() && ST->state != PLAYER_STOPPED) return &fm.track;
     if (ST->radio || ST->state == PLAYER_STOPPED || ST->index < 0) return NULL;
     if (profile_queue_count)
         return ST->count == profile_queue_count && ST->qhash == profile_queue_hash &&
@@ -1406,8 +1415,8 @@ static void poll_download(void)
     pthread_join(transfer.tid, NULL);
     transfer.running = 0;
     kz_log("[download] result=%d", transfer.result);
-    toast(transfer.result < 0 ? "Download fehlgeschlagen" :
-          transfer.result ? "Bereits gespeichert" : "Gespeichert unter Lokale Dateien");
+    toast(transfer.result < 0 ? KZ_TR("Download fehlgeschlagen", "Download failed") :
+          transfer.result ? KZ_TR("Bereits gespeichert", "Already saved") : KZ_TR("Gespeichert unter Lokale Dateien", "Saved to Local files"));
     if (transfer.result == 0 && g.tab == TAB_DOWNLOADS) refresh_saved();
 }
 
@@ -1428,7 +1437,7 @@ static void mini_download(void)
     music_file_url(t->path, transfer.url, sizeof(transfer.url), MUSIC_AUDIO);
     transfer.done = 0;
     transfer.running = kz_thread_start(&transfer.tid, save_audio, NULL, KZ_THREAD_STACK, 0) == 0;
-    toast(transfer.running ? "Download gestartet" : "Download konnte nicht starten");
+    toast(transfer.running ? KZ_TR("Download gestartet", "Download started") : KZ_TR("Download konnte nicht starten", "Could not start the download"));
 }
 
 static int mini_liked(void)
@@ -1474,11 +1483,11 @@ static void mini_save(int playlist)
 static void play_universe_album(void)
 {
     /* Reuse the bounded custom queue. No profile owns a catalogue album. */
-    if (remote_mode() != REMOTE_LOCAL) { universe_result(0); return; }
     int count = universe_size();
     if (!count || count > PROFILE_TRACK_MAX) { universe_result(0); return; }
     ApiTrack *tracks = malloc((size_t)count * sizeof(*tracks));
     unsigned hash;
+    /* Prueft das ganze Album und liefert den Hash; bei laufendem Companion zaehlt dessen Liste unten. */
     if (!tracks || universe_queue(g_tracks, g_archive_count, tracks, count) != count ||
         !engine_album_queue(tracks, count, &hash)) {
         free(tracks);
@@ -1492,6 +1501,7 @@ static void play_universe_album(void)
     profile_queue_count = count;
     profile_queue_hash = hash;
     profile_queue_owner = (unsigned)-1;
+    if (remote_mode() == REMOTE_SHELL) remote_set_queue(profile_queue, count);
     remote_send("play 0");
 }
 
@@ -1530,13 +1540,35 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
         }
         return;
     }
+    if (cup_active()) {
+        if (cup_input(pressed, repeat)) {      /* ohne Konto: Anmeldung im Live-Chat */
+            cup_leave();
+            set_tab(TAB_RADIO, 0);
+            g.focus = F_RADIO;
+            fm.focus = RF_CHAT;
+        }
+        return;
+    }
+    if (cards_active()) {
+        int wish = cards_input(pressed, repeat);
+        if (wish == CARDS_SIGN_UP) {
+            cards_leave();
+            set_tab(TAB_RADIO, 0);
+            g.focus = F_RADIO;
+            fm.focus = RF_CHAT;
+        } else if (wish == CARDS_PLAY) {
+            int index = vault_audio(vault_song_by_id(cards_song()));
+            if (index < 0) toast(T(S_PROFILE_UNAVAILABLE)); else play_index(index);
+        }
+        return;
+    }
     if (quiz_active()) { quiz_input(pressed, repeat); return; }
     if (g.focus == F_EXTRAS && (UP || DOWN || CIRCLE || LEFT_R || RIGHT_R || CROSS)) {
         if (CIRCLE) g.focus = F_NAV;
         else if (UP || DOWN || LEFT_R || RIGHT_R) extras_move(RIGHT_R-LEFT_R, DOWN-UP);
         else if (extras_selection() == EXTRA_PARTY) {
             extras_enter(g_tracks, g_archive_count);
-            int ok = remote_mode() == REMOTE_LOCAL && !profile_queue_count && !g.local_queue &&
+            int ok = !profile_queue_count && !g.local_queue &&
                      !ST->radio && ST->state != PLAYER_STOPPED && now_playing_track();
             party_enter(g_tracks, g_archive_count, ok ? g.playing : -1);
         }
@@ -1545,6 +1577,8 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
             g.focus = F_RADIO;
             fm.focus = RF_CHAT;
         }
+        else if (extras_selection() == EXTRA_CUP) cup_enter();
+        else if (extras_selection() == EXTRA_CARDS || extras_selection() == EXTRA_PACKS) cards_enter(extras_selection() == EXTRA_PACKS);
         else if (extras_selection() == EXTRA_QUIZ) quiz_enter(g_tracks, g_archive_count);
         else extras_enter(g_tracks, g_archive_count);
         return;
@@ -1755,6 +1789,7 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
         if (LEFT_R)  set_volume(ST->volume - 32768 / 20);
         if (RIGHT_R) set_volume(ST->volume + 32768 / 20);
         if (UP || CIRCLE) g.focus = F_CONTROLS;
+        if (DOWN) { g.return_focus = F_VOLUME; g.mini_sel = 5; g.focus = F_MINI; }   /* Herz, Playlist, Download */
         break;
 
     case F_LETTERS:
@@ -1806,6 +1841,12 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
                 break;
             }
             case 6: update_check(); toast(KZ_TR("Suche nach Updates ...", "Checking for updates ...")); break;
+            case 7:
+                core_bg_set(!core_bg_enabled());
+                toast(core_bg_enabled()
+                      ? KZ_TR("Hintergrundwiedergabe aktiv — App neu starten", "Background playback on — restart the app")
+                      : KZ_TR("Hintergrundwiedergabe aus — App neu starten", "Background playback off — restart the app"));
+                break;
             }
         }
         if (LEFT || CIRCLE) g.focus = F_NAV;
@@ -1813,9 +1854,12 @@ static void handle_input(uint32_t pressed, uint32_t repeat, uint32_t held)
     }
 }
 
+/* Die Lyrics-Uebersicht steuert die Leiste auch dann, wenn sie aus dem Radio geoeffnet wurde. */
+static int mini_focus(void) { return np.opened || g.focus == F_MINI ? g.mini_sel : -1; }
+
 static const char *focus_hints(void)
 {
-    switch (g.focus) {
+    switch (np.opened ? F_MINI : g.focus) {
     case F_PROFILE: return editing_search() ? T(S_H_SEARCH_KEYBOARD) :
                            profile_menu.editing ? T(S_H_PROFILE_KEYBOARD) : T(S_H_PROFILE);
     case F_PROFILE_ICON: return T(S_H_PROFILE_ICON);
@@ -1828,7 +1872,7 @@ static const char *focus_hints(void)
                  g.home_quick == H_LIST || g.home_quick == H_RESUME ? S_H_HOME : S_H_PROFILE);
     case F_MINI:
         if (g.mini_sel == NP_MINI) return KZ_TR("X  Now Playing öffnen    O  Zurück", "X  Open Now Playing    O  Back");
-        if (g.mini_sel == 5) return mini_liked() ? KZ_TR("X  Aus Favoriten entfernen    O  Zurück", "X  Remove from favorites    O  Back") : KZ_TR("X  Zu Favoriten    O  Zurück", "X  Add to favorites    O  Back");
+        if (g.mini_sel == 5 || (np.opened && np.focus == NP_HEART)) return mini_liked() ? KZ_TR("X  Aus Favoriten entfernen    O  Zurück", "X  Remove from favorites    O  Back") : KZ_TR("X  Zu Favoriten    O  Zurück", "X  Add to favorites    O  Back");
         if (g.mini_sel == 6) return KZ_TR("X  Zur Playlist hinzufügen    O  Zurück", "X  Add to playlist    O  Back");
         if (g.mini_sel == 7) return KZ_TR("X  Song herunterladen    O  Zurück", "X  Download song    O  Back");
         return T(S_H_MINI);
@@ -1854,7 +1898,7 @@ static const char *focus_hints(void)
 
 static const char *extra_hints(void)
 {
-    switch (g.focus) {
+    switch (np.opened ? F_MINI : g.focus) {
     case F_PROFILE: return profile_menu.editing ? "" : T(S_H_PROFILE_LIST);
     case F_PROFILE_ICON: return "";
     case F_EXTRAS: return "";
@@ -2240,9 +2284,20 @@ static void draw_settings_tab(void)
              KZ_TR("Nach Updates suchen", "Check for updates"), update_version());
     const char *items[SETTINGS_ITEMS] = { T(S_SET_RELOAD_CAT), T(S_TAB_DOWNLOADS), T(S_SET_STOP),
                                           dlna_enabled() ? T(S_SET_BG_ON) : T(S_SET_BG_INFO),
-                                          T(S_SET_LANGUAGE), T(S_SET_REPORT), update };
-    for (int i = 0; i < SETTINGS_ITEMS; i++) {
-        float y = 145 + i * 66;
+                                          T(S_SET_LANGUAGE), T(S_SET_REPORT), update,
+                                          core_bg_enabled() ? KZ_TR("Hintergrundwiedergabe: AN", "Background playback: ON")
+                                                            : KZ_TR("Hintergrundwiedergabe: AUS", "Background playback: OFF") };
+    enum { SHOWN = 7 };                                 /* darunter beginnt die Abspielleiste */
+    static int first;
+    if (first > g.settings_sel) first = g.settings_sel;
+    if (first < g.settings_sel - SHOWN + 1) first = g.settings_sel - SHOWN + 1;
+    if (SETTINGS_ITEMS > SHOWN) {
+        const float track = (SHOWN - 1) * 66 + 46, bar = track * SHOWN / SETTINGS_ITEMS;
+        ui_round_rect(x + w + 8, 145, 3, track, 1.5f, THEME_PANEL);
+        ui_round_rect(x + w + 8, 145 + (track - bar) * first / (SETTINGS_ITEMS - SHOWN), 3, bar, 1.5f, THEME_ACCENT);
+    }
+    for (int i = first; i < first + SHOWN && i < SETTINGS_ITEMS; i++) {
+        float y = 145 + (i - first) * 66;
         int on = (i == g.settings_sel);
         ui_round_rect(x, y, w, 46, 12, on ? (g.focus == F_SETTINGS ? THEME_CARD_SEL : THEME_CARD_SEL_DIM) : THEME_PANEL);
         if (on && g.focus == F_SETTINGS) {
@@ -2329,7 +2384,7 @@ static void ambient_for_screen(void)
     static const uint32_t *seen;
     static unsigned seen_id;
     const uint32_t accent = THEME_ACCENT >> 8;
-    if (g.tab != TAB_EXTRAS || quiz_active() || extras_active()) menu_opened = 0;
+    if (g.tab != TAB_EXTRAS || quiz_active() || cup_active() || cards_active() || extras_active()) menu_opened = 0;
     if (g.cover.px != seen || seen_id != g.playing_cover_id) {
         seen = g.cover.px;
         seen_id = g.playing_cover_id;
@@ -2358,7 +2413,7 @@ static uint64_t frame_signature(void)
         g.tab == TAB_RADIO && !emblem_reduced_motion() ? (int64_t)anim : 0,
         tracker_revision(), charts_revision(),
         fav_n, fav_sel, show_lyrics, lyrics_revision(), extras_selection(), chat_revision(),
-        (np.opened || (g.tab == TAB_HOME && g.focus != F_PROFILE) || quiz_active() || extras_active() ||
+        (np.opened || (g.tab == TAB_HOME && g.focus != F_PROFILE) || quiz_active() || cup_active() || cards_active() || extras_active() ||
          (g.tab == TAB_EXTRAS && !emblem_reduced_motion())) ? (int64_t)anim+1 : 0,
         g.playing, ST->shuffle, ST->repeat, g.letter, g.filter_sel, g.filter_n, g.settings_sel,
         g.cat_error, g.toast_frames > 0, (int64_t)(uintptr_t)g.cover.px, g_track_count,
@@ -2410,10 +2465,14 @@ extern int32_t kz_get_system_status(AppSystemStatus *) __asm__("sceSystemService
 
 static void leave_modes(void)
 {
+    cup_leave();
+    cards_leave();
     quiz_leave();
     extras_leave();
     /* Reap cancelled requests even while foreground polling is suspended. */
     chat_tick(0);
+    cup_poll();
+    cards_poll(0);
 }
 
 static int app_in_background(void)
@@ -2630,6 +2689,8 @@ int main(void)
             peek = radio_tab;
             chat_tick(radio_tab);
         }
+        cup_poll();
+        cards_poll(g.tab == TAB_EXTRAS && !np.opened && !quiz_active());
         if (chat_registered()) toast(KZ_TR("Chat ist aktiv", "Chat is active"));
         if (dlna_enabled()) {
             /* Dieselbe Adresse, die die App selbst schon abspielt: wir liefern nur
@@ -2777,6 +2838,8 @@ int main(void)
         }
         ambient_for_screen();
         ui_begin_frame(THEME_BG);
+        if (cup_active()) { cup_draw(avatar.px ? &avatar : NULL, &g.visible_covers[0]); goto present; }
+        if (cards_active()) { cards_draw(g.visible_covers); goto toasts; }
         if (quiz_active()) { quiz_draw(); goto present; }
         if (extras_active()) {
             const ApiTrack *track = now_playing_track();
@@ -2784,8 +2847,7 @@ int main(void)
             const char *title = stopped ? NULL : ST->radio ? g_radio.title : track ? track->title : NULL;
             double pos = ST->radio ? radio_elapsed() : ST->pos;
             double dur = ST->radio ? g_radio.duration : ST->dur;
-            extras_draw_live(title, pos, dur, ST->state == PLAYER_PLAYING && !ST->buffering,
-                                 sceKernelGetProcessTime());
+            extras_draw_live(title, pos, dur, sceKernelGetProcessTime());
             goto present;
         }
         const char *tabs[TAB_COUNT];
@@ -2844,20 +2906,14 @@ player_bar:
                                lyric ? "" : artist, ST->state == PLAYER_PLAYING,
                                ST->radio ? radio_elapsed() : ST->pos,
                                ST->radio ? g_radio.duration : ST->dur,
-                               ST->radio, ST->shuffle, ST->repeat, g.focus == F_MINI ? g.mini_sel : -1, mini_liked());
+                               ST->radio, ST->shuffle, ST->repeat, mini_focus(), mini_liked());
             if (lyric) ui_draw_miniplayer_lyric(lyric);
         }
 
         if (g.tab == TAB_RADIO && !np.opened && !extras_active()) chat_overlay_draw();
         if (np.opened) np_draw(&np);
-        if (!np.opened && g.toast_frames > 0) {
-            float w = ui_text_width(g.toast, FONT_SMALL) + 40;
-            float tx = UI_W - UI_PAD - w, ty = UI_H - UI_FOOTER_H - MINI_H - 51;
-            ui_round_rect(tx, ty, w, 40, 12, 0x0B0D0DE6u);
-            ui_round_outline(tx, ty, w, 40, 12, 1, 0xFFFFFF50u);
-            ui_glow(tx + 10, ty + 20, 24, (THEME_GLOW & 0xFFFFFF00u) | 0x50);
-            ui_text(g.toast, tx + 20, ty + 10, FONT_SMALL, THEME_TEXT, 0);
-        }
+toasts:
+        draw_toast();
 
 present:
         measure_draw(g.tab, draw_start);
@@ -2873,6 +2929,8 @@ present:
     JB_EVT("app_cleanup","step=1");
     leave_modes();
     chat_shutdown();
+    cup_shutdown();
+    cards_shutdown();
     dlna_shutdown();
     cloud_shutdown();
     update_shutdown();

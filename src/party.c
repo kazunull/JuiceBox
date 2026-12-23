@@ -42,6 +42,8 @@ static int new_ballot(int current)
     return used == 4;
 }
 
+int party_online(void) { return online; }
+
 void party_leave(void)
 {
     if (online && !party_close()) {

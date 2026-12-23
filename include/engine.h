@@ -16,7 +16,10 @@
  *   status.txt  key=value-Zeilen, alle 200 ms vom Modul geschrieben (atomar)
  *
  * Befehle: play <i> | toggle | pause | resume | stop | next | prev | seek <sek> |
- *          volume <0-32768> | shuffle <0/1> | repeat <0/1> | queue | quit
+ *          volume <0-32768> | shuffle <0/1> | repeat <0/1> | queue | quit |
+ *          clip <1|3> (Pfad steht in clip.txt) | clipstop |
+ *          dj (Titelliste in dj.txt, schaltet selbst weiter) |
+ *          hold <0/1> (WRLD Party: am Songende kurz auf die Wahl der App warten)
  */
 
 #define ENGINE_VERSION    2
@@ -53,7 +56,9 @@ typedef struct {
     int      volume;
     int      shuffle, repeat;
     int      buffering, lag_ms;
-    int      radio;
+    int      radio, clip;  /* clip: CLIP_* */
+    int      dj;           /* 0 = aus, sonst 1 + Zeile in dj.txt */
+    int      hold, wait;   /* wait: 1 + naechster Titel, solange das Modul auf die App wartet */
     char     msg[128];
     char     phase[24];    /* Modul: "start", "netz", "audio", "bereit" */
     int      port;         /* Audio-Port, <0 = Fehlercode */
@@ -62,6 +67,7 @@ typedef struct {
 void engine_init(int user_id);
 int engine_radio_track(const char *path, const char *title);
 int engine_radio_active(void);
+int engine_path_line(const char *name, int line, char *out, int size);
 void engine_shutdown(void);
 enum { CLIP_IDLE, CLIP_PLAYING, CLIP_DONE, CLIP_FAILED };
 #ifndef KZ_BGM_MODULE

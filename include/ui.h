@@ -23,7 +23,7 @@ typedef struct {
 typedef enum {
     UI_ICON_PLAY, UI_ICON_PAUSE, UI_ICON_PREV, UI_ICON_NEXT,
     UI_ICON_SHUFFLE, UI_ICON_REPEAT, UI_ICON_NOTE, UI_ICON_HOME, UI_ICON_ALBUM,
-    UI_ICON_FOLDER, UI_ICON_LIST, UI_ICON_SEARCH, UI_ICON_RADIO, UI_ICON_EXTRAS, UI_ICON_QUIZ, UI_ICON_DNA, UI_ICON_LEVEL,
+    UI_ICON_FOLDER, UI_ICON_LIST, UI_ICON_SEARCH, UI_ICON_RADIO, UI_ICON_EXTRAS, UI_ICON_QUIZ, UI_ICON_LEVEL,
     UI_ICON_SLEEVES, UI_ICON_PARTY, UI_ICON_CHAT, UI_ICON_COUNT
 } UiIcon;
 
@@ -46,7 +46,10 @@ void ui_round_rect(float x, float y, float w, float h, float r, uint32_t rgba);
 void ui_round_outline(float x, float y, float w, float h, float r, float t, uint32_t rgba);
 void ui_panel(float x, float y, float w, float h);               /* Glas-Panel */
 void ui_circle(float cx, float cy, float r, uint32_t rgba);
+void ui_heart(float cx, float cy, float size, uint32_t ink);      /* size = halbe Breite */
 void ui_glow(float cx, float cy, float r, uint32_t rgba);        /* weicher Lichtschein */
+void ui_sheen(float x, float y, float w, float h, float r, float phase);   /* schraeger Lichtstreifen, ein Durchlauf je ganze phase */
+void ui_info_panel(const char *title, const char *const *lines, int count);  /* Hinweisfenster ueber der Seite */
 
 void ui_radio_backdrop(const UiTexture *cover, float x, float y, float w, float h, float fade);
 void ui_extras_badge(int level, float x, float y);
@@ -67,6 +70,7 @@ void  ui_text_right(const char *s, float right_x, float y, int px, uint32_t rgba
 
 /* Bilder */
 int  ui_texture_from_file(const char *file, UiTexture *out);
+int  ui_texture_shrink(const UiTexture *source, int w, int h, UiTexture *out);   /* Mittelwert je Zielpixel, w und h in echten Pixeln */
 int  ui_texture_from_cover_file(const char *file, UiTexture *out);
 int  ui_texture_from_cover_bytes(const unsigned char *bytes, int length, UiTexture *out);
 int  ui_texture_from_rgba(const unsigned char *rgba, int w, int h, UiTexture *out);

@@ -15,6 +15,8 @@ import urllib.request
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cards
+import cup
 import moderation
 
 RULES = moderation.build()
@@ -25,6 +27,7 @@ MAX_ID = 2**63 - 1
 # Namen, mit denen sich niemand als Betreiber ausgeben darf.
 RESERVED = ("admin", "moderator", "system", "server", "support", "owner", "juicebox", "kazunull")
 MAX_SIGNUPS = 60        # neue Konten je Stunde insgesamt
+CUP_VERSION = "1.04"    # aeltere Apps lehnen das Feld crown ab
 MAX_REQUESTS = 300      # Anfragen je Minute und Adresse (ein Geraet braucht etwa 30)
 # Alte Sticker-Namen (bis 2.47). Nach einer Version entfernen.
 ALIASES = (("welt", "world"), ("saft", "juice"), ("denk", "think"), ("engel", "angel"), ("herz", "heartbreak"), ("kopfhoerer", "headphones"), ("maske", "mask"), ("krone", "crown"), ("becher", "cups"), ("mikro", "mic"), ("vibe", "mood"), ("legende", "ascended"), ("kassette", "cassette"), ("chill", "lowkey"))
@@ -95,6 +98,8 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS blocked(key TEXT PRIMARY KEY, title TEXT);
         CREATE TABLE IF NOT EXISTS strikes(name TEXT COLLATE NOCASE, stamp REAL, reason TEXT, text TEXT);
     """)
+    cup.initialize(db)
+    cards.initialize(db, time.time())
     # Aeltere Datenbanken (vor Zeitstempeln bei Chat-Nachrichten) nachruesten.
     columns = [row[1] for row in db.execute("PRAGMA table_info(messages)")]
     if "stamp" not in columns:
@@ -172,7 +177,7 @@ def muted(db, name, now):
     return len(rows) >= 3 and now - rows[-1][0] < 3600
 
 
-def process(db, route, data, token, ip, rules=RULES, installation=None):
+def process(db, route, data, token, ip, rules=RULES, installation=None, key=b""):
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("BEGIN IMMEDIATE")
     now = time.time()
@@ -232,6 +237,13 @@ def process(db, route, data, token, ip, rules=RULES, installation=None):
         return (423 if banned else 200), {}
     if banned:
         return 423, {}
+    if route.startswith("/cup"):
+        status, result = cup.handle(db, route, data, name, now, key)
+        if route == "/cup":
+            result["favorite"] = cards.favorite(db, name)
+        return status, result
+    if route.startswith("/cards"):
+        return cards.handle(db, route, data, name, now)
     if route == "/send":
         level, text = data.get("level"), data.get("text")
         if (type(level) is not int or not 1 <= level <= 50 or not isinstance(text, str)
@@ -282,8 +294,9 @@ def process(db, route, data, token, ip, rules=RULES, installation=None):
         rows.reverse()
     # shortcut: literal 0 would break the client's positive-int parser, so pre-migration
     # rows without a real timestamp show as epoch 1 instead of 0; upgrade if that matters.
-    return 200, {"messages": [dict(zip(("id","name","level","stamp","text"),
-                (row[0], row[1], row[2], int(row[4]) or 1, modern(row[3])))) for row in rows]}
+    crowned = cup.crowned(db, now)
+    return 200, {"messages": [dict(zip(("id","name","level","stamp","text","crown"),
+                (row[0], row[1], row[2], int(row[4]) or 1, modern(row[3]), int(row[1] in crowned)))) for row in rows]}
 
 
 class RequestBudget:
@@ -350,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
         if key and self.command != "GET" and not secrets.compare_digest(
                 self.headers.get("X-JuiceBox-App", "").encode("latin-1", "replace"), key):
             return 403, {}
-        if self.command == "GET" and route in ("/blocked", "/access") and not size:
+        if self.command == "GET" and route in ("/blocked", "/access", "/cup") and not size:
             data = {}
         elif self.command == "GET":
             match = re.fullmatch(r"/messages\?after=([0-9]{1,19})(&latest=1)?", route)
@@ -358,7 +371,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {}
             data = {"after": int(match[1]), "latest": bool(match[2])}
         else:
-            if route not in ("/register", "/send", "/report", "/songreport"):
+            if route not in ("/register", "/send", "/report", "/songreport", "/cup/start", "/cup/answer",
+                             "/cards", "/cards/open", "/cards/craft", "/cards/favorite"):
                 return 404, {}
             raw = self.budget.stream.read(size)
             if len(raw) != size:
@@ -373,10 +387,13 @@ class Handler(BaseHTTPRequestHandler):
         token = auth[7:] if auth.startswith("Bearer ") else data.get("token")
         with closing(sqlite3.connect(self.server.path, timeout=2)) as db, db:
             status, result = process(db, route, data, token, self.client_ip(), self.server.rules(),
-                                     self.headers.get("X-JuiceBox-Installation"))
+                                     self.headers.get("X-JuiceBox-Installation"), key)
         if "X-JuiceBox-Version" not in self.headers:   # clients up to 1.01 reject unknown fields
             for message in result.get("messages", ()):
                 message.pop("stamp")
+        if not version_at_least(self.headers.get("X-JuiceBox-Version", ""), CUP_VERSION):
+            for message in result.get("messages", ()):
+                message.pop("crown")
         news = result.pop("_notify", None)
         if news:
             self.server.announce(news)
@@ -522,6 +539,9 @@ def main():
     admin.add_argument("--block", metavar="TITEL", help="Song fuer alle sperren")
     admin.add_argument("--unblock", metavar="TITEL")
     admin.add_argument("--dismiss", metavar="TITEL", help="Meldung verwerfen (ist ein Original)")
+    admin.add_argument("--cup-reviews", action="store_true", help="auffaellige Turnierrunden zeigen")
+    admin.add_argument("--cup-accept", nargs=2, metavar=("NAME", "TAG"), help="Runde zaehlt, TAG wie 2026-12-24")
+    admin.add_argument("--cup-reject", nargs=2, metavar=("NAME", "TAG"), help="Runde zaehlt nicht")
     args = parser.parse_args()
     with closing(sqlite3.connect(args.db)) as db, db:
         initialize(db)
@@ -542,6 +562,17 @@ def main():
         if args.pardon is not None:
             db.execute("DELETE FROM strikes WHERE name=?", (args.pardon,))
             db.execute("UPDATE accounts SET banned=0 WHERE name=?", (args.pardon,))
+            return
+        if args.cup_reviews:
+            for row in db.execute("""SELECT r.day,r.name,p.score,r.reason,
+                    CASE r.verdict WHEN 0 THEN 'offen' WHEN 1 THEN 'zaehlt' ELSE 'zaehlt nicht' END
+                    FROM cup_reviews r JOIN cup_plays p ON p.day=r.day AND p.name=r.name ORDER BY r.day DESC LIMIT 50"""):
+                print("  ".join(map(str, row)))
+            return
+        if args.cup_accept or args.cup_reject:
+            name, day = args.cup_accept or args.cup_reject
+            if not cup.judge(db, name, day, bool(args.cup_accept)):
+                parser.error("Keine Runde mit diesem Namen und Tag")
             return
         if args.songs:
             for row in db.execute("""SELECT min(title),min(artist),count(*),

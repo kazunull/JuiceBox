@@ -5,7 +5,7 @@
 
 TITLE       := JuiceBox
 # Format N.NN: param.sfo APP_VER/VERSION verlangen NN.NN.
-VERSION     := 1.03
+VERSION     := 1.04
 TITLE_ID    := KZMU00001
 CONTENT_ID  := IV0000-KZMU00001_00-KAZUMUSIC0000000
 

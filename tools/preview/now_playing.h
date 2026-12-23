@@ -32,7 +32,7 @@ static void np_load_test(const ApiTrack *t,const ApiTrack *next,const char *repl
 static void np_bar_test(const ApiTrack *t,const UiTexture *art)
 {
     ui_draw_footer(focus_hints(),extra_hints());
-    ui_draw_miniplayer(art,t->title,t->era,S.state==PLAYER_PLAYING,S.pos,S.dur,0,0,0,g.mini_sel,mini_liked());
+    ui_draw_miniplayer(art,t->title,t->era,S.state==PLAYER_PLAYING,S.pos,S.dur,0,0,0,mini_focus(),mini_liked());
 }
 
 static void np_frame_test(const ApiTrack *t,const UiTexture *art)
@@ -41,6 +41,52 @@ static void np_frame_test(const ApiTrack *t,const UiTexture *art)
     np_begin(&np);
     np_bar_test(t,art);
     np_draw(&np);
+    draw_toast();
+}
+
+static void np_write(const char *name);
+
+/* Herz, Playlist und Download: sichtbar ausgewaehlt, mit Meldung, auch aus dem Radio und aus dem Player. */
+static void np_buttons_test(const ApiTrack *t,const UiTexture *art)
+{
+    int focus=g.focus, index=S.index;
+    np.still=1; np.closing=0; g.toast_frames=0;
+    preview_now+=600000; np_frame_test(t,art); ui_end_frame();
+    np_frame_test(t,art); ui_end_frame();
+    unsigned clean=engine_hash(g_bufs[g_last],1920*934*4,0);
+    g.focus=F_RADIO;
+    while (np.focus!=5) press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(mini_focus()==5 && strstr(focus_hints(),KZ_TR("Favoriten","favorites")));
+    int liked=mini_liked();
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(profile_active() && np.opened && mini_liked()==!liked && g.toast_frames);
+    np_frame_test(t,art); np_write("liked");
+    assert(clean!=engine_hash(g_bufs[g_last],1920*934*4,0));
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(mini_liked()==liked);
+    press(ORBIS_PAD_BUTTON_RIGHT); press(ORBIS_PAD_BUTTON_RIGHT);
+    assert(mini_focus()==7);
+    g.toast_frames=0; transfer.running=1;               /* laeuft schon: nur die Meldung pruefen */
+    press(ORBIS_PAD_BUTTON_CROSS);
+    transfer.running=0;
+    assert(g.toast_frames && np.opened);
+    np_frame_test(t,art); ui_end_frame();
+    g.toast_frames=0;
+    while (np.focus!=2) press(ORBIS_PAD_BUTTON_LEFT);
+    np_frame_test(t,art); ui_end_frame();
+    np_frame_test(t,art); ui_end_frame();
+    assert(clean==engine_hash(g_bufs[g_last],1920*934*4,0));    /* Meldung hinterlaesst nichts */
+    while (np.focus!=6) press(ORBIS_PAD_BUTTON_RIGHT);
+    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(!np.opened && g.focus==F_PROFILE && profile_menu.adding);
+    profile_open(0);
+    g.focus=F_VOLUME;                                   /* Player-Reiter: unter der Lautstaerke */
+    press(ORBIS_PAD_BUTTON_DOWN);
+    assert(g.focus==F_MINI && mini_focus()==5);
+    press(ORBIS_PAD_BUTTON_UP);
+    assert(g.focus==F_VOLUME);
+    g.toast_frames=0; g.focus=focus; S.index=index;
+    puts("[np] Like, playlist and download with message, from radio and player OK");
 }
 
 static void np_write(const char *name)
@@ -218,4 +264,5 @@ static void np_capture(const UiTexture *art)
     press(ORBIS_PAD_BUTTON_CROSS);
     preview_now+=600000;
     if (!getenv("JB_NP_LAYOUT_ONLY")) np_measure(&t,art);
+    np_buttons_test(&t,art);
 }

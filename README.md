@@ -20,13 +20,15 @@
 
 ## Features
 
+- 🔊 **Background playback** — the music keeps playing in the home menu and when you launch a game (FW 14.02, opt-in)
 - 🎵 **Library** with albums, search, tracker and daily charts
 - 📻 **999 FM** live radio and Auto-DJ with synced lyrics
 - 💬 **Live chat** with level badges and stickers, moderated automatically
 - ❤️ **Favorites**, playlists, downloads and USB export
+- 👑 **Weekly Cup** — one quiz round per day, leaderboard, medals and a crown for the winner
+- 🃏 **999 Collection** — 300 song cards in four tiers, packs every day, for cup medals and every 5 levels
 - 🏆 **999 Mode** with quiz, levels and party voting
 - 🌍 **English and German**
-- 🔊 **Background playback** — the music keeps playing in the home menu and when you launch a game (FW 14.02, opt-in)
 
 ## Screenshots
 
@@ -64,7 +66,19 @@
 <td width="50%" valign="top">
 <img src="screenshots/extras.jpg" alt="999 Mode">
 <br><b>999 Mode</b><br>
-<sub>Guess the song, Song DNA, WRLD Universe and WRLD Party.</sub>
+<sub>Guess the song, Weekly Cup, 999 Collection, packs and more.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="screenshots/cup.jpg" alt="Weekly Cup">
+<br><b>Weekly Cup</b><br>
+<sub>The same 10 songs for everyone each day. Medals bring XP and card packs.</sub>
+</td>
+<td width="50%" valign="top">
+<img src="screenshots/cards.jpg" alt="999 Collection">
+<br><b>999 Collection</b><br>
+<sub>Collect 300 song cards, from Common to Legendary.</sub>
 </td>
 </tr>
 </table>
@@ -91,7 +105,7 @@ Since 1.03 the music keeps playing when you leave the app — in the home menu a
 
 It is **opt-in** and **off by default**, because it sets system credentials on JuiceBox's own process so the console's audio server accepts it as a background music source:
 
-- To enable it, create an empty file `/data/kazumusic_cred_patch.txt` on the PS4, then start JuiceBox. Without that file JuiceBox behaves exactly as before.
+- To enable it, set **Settings → Background playback** to ON and restart JuiceBox. Switch it off the same way.
 - The patch lives in **RAM only**, on JuiceBox's own process — no writes to flash or system files, and no system process is modified. A reboot reverts everything.
 - Requires GoldHEN (it provides the `kexec` entry point used to set the credentials).
 
@@ -104,7 +118,7 @@ Requires Windows, the [OpenOrbis toolchain](https://github.com/OpenOrbis/OpenOrb
 
 ## Chat rules
 
-Be respectful. No spam, links or personal data. Insults are blocked automatically, repeated violations mute or ban the account. The server stores your nickname and messages; IP addresses are kept temporarily for spam protection (up to 30 days for song reports).
+Be respectful. No spam, links or personal data. Insults are blocked automatically, repeated violations mute or ban the account. The server stores your nickname, messages, level, cup results, cards and a random installation ID, which limits the Weekly Cup to one account per PS4 each week. IP addresses are kept temporarily for spam protection (up to 30 days for song reports).
 
 ## License
 

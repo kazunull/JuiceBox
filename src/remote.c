@@ -23,6 +23,7 @@
 #include "player.h"
 #include "log.h"
 #include "i18n.h"
+#include "party.h"
 
 #define OUTBOX_MAX     64
 #define READ_EVERY_US  100000
@@ -136,10 +137,20 @@ static void apply_preview(const char *cmd)
     int have = sscanf(cmd, "%15s %lf", word, &arg);
     if (have < 1) return;
     if (!strcmp(word, "play") && have > 1) {
-        s_st.index = (int)arg; s_st.state = PLAYER_PLAYING; s_st.pos = 0; s_st.dur = 0; s_st.buffering = 1;
+        s_st.dj = s_st.wait = 0; s_st.index = (int)arg; s_st.state = PLAYER_PLAYING; s_st.pos = 0; s_st.dur = 0; s_st.buffering = 1;
     } else if (!strcmp(word, "radio")) {
-        s_st.radio = 1; s_st.index = -1; s_st.state = PLAYER_PLAYING;
+        s_st.dj = 0; s_st.radio = 1; s_st.index = -1; s_st.state = PLAYER_PLAYING;
         s_st.pos = 0; s_st.dur = 0; s_st.buffering = 1;
+    } else if (!strcmp(word, "clip")) {
+        s_st.clip = CLIP_PLAYING; s_st.dj = s_st.radio = 0; s_st.index = -1; s_st.state = PLAYER_PLAYING;
+        s_st.pos = 0; s_st.dur = 0; s_st.buffering = 1;
+    } else if (!strcmp(word, "dj")) {
+        s_st.dj = 1; s_st.radio = 0; s_st.index = -1; s_st.state = PLAYER_PLAYING;
+        s_st.pos = 0; s_st.dur = 0; s_st.buffering = 1;
+    } else if (!strcmp(word, "hold") && have > 1) {
+        s_st.hold = arg != 0;
+    } else if (!strcmp(word, "clipstop")) {
+        s_st.clip = CLIP_IDLE; s_st.state = PLAYER_STOPPED; s_st.pos = 0;
     } else if (!strcmp(word, "toggle")) {
         if (s_st.state == PLAYER_PLAYING) s_st.state = PLAYER_PAUSED;
         else if (s_st.state == PLAYER_PAUSED) s_st.state = PLAYER_PLAYING;
@@ -148,7 +159,7 @@ static void apply_preview(const char *cmd)
     } else if (!strcmp(word, "resume")) {
         if (s_st.state == PLAYER_PAUSED) s_st.state = PLAYER_PLAYING;
     } else if (!strcmp(word, "stop")) {
-        s_st.radio = 0; s_st.state = PLAYER_STOPPED; s_st.pos = 0;
+        s_st.dj = s_st.radio = 0; s_st.state = PLAYER_STOPPED; s_st.pos = 0;
     } else if (!strcmp(word, "seek") && have > 1) {
         s_st.pos = arg < 0 ? 0 : arg;
     } else if (!strcmp(word, "volume") && have > 1) {
@@ -185,6 +196,7 @@ static void start_local(void)
 static void adopt_shell(const EngineStatus *st)
 {
     if (s_local_engine) {
+        engine_clip_stop();
         engine_shutdown();
         s_local_engine = 0;
     }
@@ -306,6 +318,63 @@ void remote_send(const char *fmt, ...)
     apply_preview(cmd);
 }
 
+static int write_paths(const char *name, const char *const *paths, int count)
+{
+    char file[128], tmp[136];
+    snprintf(file, sizeof(file), "%s/%s", KZ_DIR, name);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+    FILE *f = fopen(tmp, "wb");
+    int ok = f != NULL;
+    for (int i = 0; ok && i < count; i++) ok = fprintf(f, "%s\n", paths[i]) > 0;
+    if (f && fclose(f)) ok = 0;
+    if (ok) kz_make_public(tmp, 0);
+    if (ok && !rename(tmp, file)) return 1;
+    kz_log("[ipc] cannot write %s errno=%d", file, errno);
+    remove(tmp);
+    return 0;
+}
+
+int remote_radio_play(const char *const *paths, int count, const char *title)
+{
+    if (count < 1) return 0;
+    if (s_mode != REMOTE_SHELL) return engine_radio_track(paths[0], title);
+    if (!write_paths("dj.txt", paths, count)) return 0;
+    remote_send("dj");
+    return 1;
+}
+
+int remote_radio_active(void) { return s_mode == REMOTE_SHELL ? s_st.dj : engine_radio_active(); }
+int remote_radio_path(int pos, char *out, int size)
+{
+    return s_mode == REMOTE_SHELL && engine_path_line("dj.txt", pos, out, size);
+}
+
+static int s_clip_on;
+
+void remote_clip(const char *path, unsigned seconds)
+{
+    s_clip_on = 1;
+    if (s_mode != REMOTE_SHELL) { engine_clip(path, seconds); return; }
+    if (!write_paths("clip.txt", &path, 1)) { s_st.clip = CLIP_FAILED; return; }
+    remote_send("clip %u", seconds);
+}
+
+/* IDLE trotz laufender Anfrage: Wiedergabe hat gewechselt oder ein alter Companion kennt "clip" nicht. */
+int remote_clip_state(void)
+{
+    if (!s_clip_on) return CLIP_IDLE;
+    int state = s_mode == REMOTE_SHELL ? s_st.clip : engine_clip_state();
+    return state == CLIP_IDLE ? CLIP_FAILED : state;
+}
+
+void remote_clip_stop(void)
+{
+    if (!s_clip_on) return;
+    s_clip_on = 0;
+    if (s_mode == REMOTE_SHELL) remote_send("clipstop");
+    else engine_clip_stop();
+}
+
 static void restore_playback(const EngineStatus *saved)
 {
     remote_send("volume %d", saved->volume);
@@ -375,6 +444,16 @@ void remote_tick(void)
 
         if (s_out_n == 0) s_st = st;   /* alles bestaetigt */
         else s_st.alive = st.alive;    /* sonst Vorschau behalten */
+
+        if (!s_out_n) {
+            /* WRLD Party stimmt am Songende ab; der Companion wartet so lange. */
+            if (s_st.hold != party_online()) remote_send("hold %d", party_online());
+            if (s_st.wait) {
+                const char *path = NULL;
+                int next = s_st.wait - 1, choice = party_next(next, &path);
+                remote_send("play %d", choice >= 0 && choice < s_st.count ? choice : next);
+            }
+        }
     }
 
     /* Bei ausbleibendem Lebenszeichen zur lokalen Engine wechseln. */

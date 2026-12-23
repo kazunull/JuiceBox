@@ -44,7 +44,12 @@ static int save(void)
              fwrite(tracks, sizeof(tracks[0]), track_count, f) == track_count;
     if (fclose(f) != 0) ok = 0;
 #ifdef _WIN32
-    if (ok && MoveFileExA(temp, file_path, MOVEFILE_REPLACE_EXISTING)) return 1;
+    /* PC-Vorschau: Virenscanner halten die neue Datei manchmal kurz fest. */
+    for (int i = 0; ok && i < 50; i++) {
+        if (MoveFileExA(temp, file_path, MOVEFILE_REPLACE_EXISTING)) return 1;
+        fprintf(stderr, "[profile] replace retry, error %lu\n", GetLastError());
+        Sleep(10);
+    }
 #else
     if (ok && rename(temp, file_path) == 0) return 1;
 #endif
