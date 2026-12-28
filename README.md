@@ -4,33 +4,61 @@
 
 # JuiceBox
 
-**A native Juice WRLD fan music player for the PS4.**
+**A native Juice WRLD fan music player for PS4 and PS5.**
 
 [![Release](https://img.shields.io/github/v/release/kazunull/JuiceBox?style=for-the-badge&color=2bd9b0&label=release)](https://github.com/kazunull/JuiceBox/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/kazunull/JuiceBox/total?style=for-the-badge&color=2bd9b0)](https://github.com/kazunull/JuiceBox/releases)
-![Platform](https://img.shields.io/badge/platform-PS4%20homebrew-1f6feb?style=for-the-badge)
-![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE-8957e5?style=for-the-badge)
+![Platform](https://img.shields.io/badge/platform-PS4%20%7C%20PS5%20homebrew-1f6feb?style=for-the-badge)
+![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE%20%7C%20FR%20%7C%20ES%20%7C%20RU-8957e5?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-GPL--3.0-d29922?style=for-the-badge)](LICENSE)
 
-### [⬇ Download the latest PKG](https://github.com/kazunull/JuiceBox/releases/latest)
+### [⬇ PS4: version 1.04](https://github.com/kazunull/JuiceBox/releases/tag/v1.04) · [⬇ PS5: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5)
 
-<img src="screenshots/home.jpg" alt="JuiceBox home screen">
+<img src="screenshots/ps5/home.jpg" alt="JuiceBox 2.0 home screen on PS5">
 
 </div>
 
+## PS5 version 2.0
+
+A native PS5 app with a completely new look. Tested on firmware 14.42 only.
+
+- 🏠 **New home screen** with song of the day, new songs, daily charts and, with Square on the welcome card, the latest live chat message
+- 🧭 **Discover** — news, timeline, eras, top lists, snippets, cover gallery, comments and your own listening stats
+- 🧩 **999 GRID** — a block puzzle with your music
+- 🎨 **Six color themes** and an animated background
+- 🎚️ **Crossfade** between songs, plus backup and restore for favorites, playlists and level
+- 🌍 **Five languages** — English, German, French, Spanish and Russian
+
+<table>
+<tr>
+<td width="50%"><img src="screenshots/ps5/radio_chat.jpg" alt="999 FM with live chat on PS5"><br><b>999 FM with live chat</b></td>
+<td width="50%"><img src="screenshots/ps5/grid.jpg" alt="999 GRID"><br><b>999 GRID</b></td>
+</tr>
+<tr>
+<td width="50%"><img src="screenshots/ps5/card_packs.jpg" alt="Card packs"><br><b>Card packs</b></td>
+<td width="50%"><img src="screenshots/ps5/weekly_cup.jpg" alt="Weekly Cup"><br><b>Weekly Cup</b></td>
+</tr>
+<tr>
+<td width="50%"><img src="screenshots/ps5/designs.jpg" alt="Color themes"><br><b>Color themes</b></td>
+<td width="50%"><img src="screenshots/ps5/level.jpg" alt="Levels and stickers"><br><b>Levels and stickers</b></td>
+</tr>
+</table>
+
+The PS4 version is still 1.04 and keeps its own look for now. A PS4 version of 2.0 is planned.
+
 ## Features
 
-- 🔊 **Background playback** — the music keeps playing in the home menu and when you launch a game (FW 14.02, opt-in)
+- 🔊 **Background playback** — the music keeps playing in the home menu and when you launch a game (PS4 only, FW 14.02, opt-in)
 - 🎵 **Library** with albums, search, tracker and daily charts
 - 📻 **999 FM** live radio and Auto-DJ with synced lyrics
 - 💬 **Live chat** with level badges and stickers, moderated automatically
-- ❤️ **Favorites**, playlists, downloads and USB export
+- ❤️ **Favorites**, playlists, downloads and, on PS4, USB export
 - 👑 **Weekly Cup** — one quiz round per day, leaderboard, medals and a crown for the winner
 - 🃏 **999 Collection** — 300 song cards in four tiers, packs every day, for cup medals and every 5 levels
 - 🏆 **999 Mode** with quiz, levels and party voting
-- 🌍 **English and German**
+- 🌍 **English and German** on both consoles, plus French, Spanish and Russian on PS5
 
-## Screenshots
+## Screenshots of the PS4 version
 
 <table>
 <tr>
@@ -92,14 +120,23 @@
 <img src="assets/images/emb_emoji_10.png" width="44" alt=""> <img src="assets/images/emb_emoji_11.png" width="44" alt=""> <img src="assets/images/emb_emoji_12.png" width="44" alt=""> <img src="assets/images/emb_emoji_13.png" width="44" alt=""> <img src="assets/images/emb_emoji_14.png" width="44" alt=""> <img src="assets/images/emb_emoji_15.png" width="44" alt=""> <img src="assets/images/emb_emoji_16.png" width="44" alt=""> <img src="assets/images/emb_emoji_17.png" width="44" alt=""> <img src="assets/images/emb_emoji_18.png" width="44" alt="">
 </p>
 
-## Installation
+## Installation on PS4
 
 1. Jailbroken PS4 with a homebrew enabler such as GoldHEN.
-2. Download `JuiceBox-x.xx.pkg` from the [releases page](https://github.com/kazunull/JuiceBox/releases/latest).
+2. Download `JuiceBox-1.04.pkg` from [version 1.04](https://github.com/kazunull/JuiceBox/releases/tag/v1.04).
 3. Install it with the Package Installer. Delete older test versions first.
 4. Start JuiceBox with an internet connection.
 
-## Background playback
+## Installation on PS5
+
+1. Jailbroken PS5 with kstuff and ShadowMountPlus loaded. Tested on firmware 14.42 only.
+2. Download `JuiceBox-PS5-2.0.zip` from the [PS5 release](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5) and unzip it.
+3. Copy the folder `PPSA99150` to `/data/homebrew/` on the console, for example over FTP.
+4. JuiceBox appears on the home screen. Start it with an internet connection.
+
+There is no background playback on PS5: the music stops when you leave the app. Close JuiceBox before you put the console into rest mode.
+
+## Background playback (PS4)
 
 Since 1.03 the music keeps playing when you leave the app — in the home menu and when you launch a game. **Confirmed working on firmware 14.02.**
 
@@ -111,14 +148,16 @@ It is **opt-in** and **off by default**, because it sets system credentials on J
 
 ## Build
 
-Requires Windows, the [OpenOrbis toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), LLVM, MSYS2 `make` and Python 3.
+**PS4:** requires Windows, the [OpenOrbis toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), LLVM, MSYS2 `make` and Python 3.
 
 1. Copy `sce_module/` and `sce_sys/about/right.sprx` from a toolchain sample into the project folder.
 2. Run `powershell -ExecutionPolicy Bypass -File ps4/build.ps1`. The PKG ends up in `dist/`.
 
+**PS5:** requires Windows, the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk), LLVM, MSYS2 `make`, Python 3.10 or newer and the native tool from [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate). Run `powershell -ExecutionPolicy Bypass -File ps5/build.ps1`, details are in [`ps5/README.md`](ps5/README.md).
+
 ## Chat rules
 
-Be respectful. No spam, links or personal data. Insults are blocked automatically, repeated violations mute or ban the account. The server stores your nickname, messages, level, cup results, cards and a random installation ID, which limits the Weekly Cup to one account per PS4 each week. IP addresses are kept temporarily for spam protection (up to 30 days for song reports).
+Be respectful. No spam, links or personal data. Insults are blocked automatically, repeated violations mute or ban the account. The server stores your nickname, messages, level, cup results, cards and a random installation ID, which limits the Weekly Cup to one account per installation each week. Bug and song reports are stored with what you write. IP addresses are used only for spam protection and moderation and are kept no longer than that needs.
 
 ## License
 
@@ -132,9 +171,11 @@ Unofficial fan project, not affiliated with or endorsed by the artist's estate o
 
 [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) ·
 [GoldHEN Plugins SDK](https://github.com/GoldHEN/GoldHEN_Plugins_SDK) ·
+[PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) ·
+[ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) ·
 [dr_mp3](https://github.com/mackron/dr_libs) ·
 [stb](https://github.com/nothings/stb) ·
-Fonts Barlow, Figtree and Kalam (SIL Open Font License)
+Fonts Barlow, Figtree, Kalam and Montserrat (SIL Open Font License)
 
 I built this project with the help of AI tools.
 

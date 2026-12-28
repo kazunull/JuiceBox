@@ -1,0 +1,30 @@
+JuiceBox 2.0 for PS5 - Installation
+===================================
+
+You need
+- a jailbroken PS5 with kstuff and ShadowMountPlus loaded
+- an FTP server on the console (or another way to copy files)
+- an internet connection
+
+Tested on firmware 14.42 only. Other firmware versions may work but have not been tested.
+
+Install
+1. Load your jailbreak, then kstuff, then ShadowMountPlus.
+2. Copy the whole folder PPSA99150 to /data/homebrew/ on the console, so that
+   /data/homebrew/PPSA99150/eboot.bin exists.
+3. Wait until ShadowMountPlus reports the app. JuiceBox then appears on the home screen.
+4. Start JuiceBox.
+
+Update
+Close JuiceBox, then replace the folder PPSA99150 with the new one.
+Your favorites, playlists and level are stored separately and are kept.
+
+Good to know
+- There is no background playback on PS5: the music stops when you leave the app.
+- Backup and restore are in Settings > Music & storage. Restoring replaces your
+  current favorites and playlists. Stats and level change only if the backup holds more.
+- To be safe, close JuiceBox before you put the console into rest mode.
+
+Help: https://github.com/kazunull/JuiceBox
+Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.0-ps5/ps5
+Unofficial fan project, not affiliated with or endorsed by the artist's estate or label.

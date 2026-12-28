@@ -1,0 +1,18 @@
+JuiceBox for PS5 - third-party components
+=========================================
+
+JuiceBox is free software under the GNU GPL v3.0, see LICENSE.txt.
+Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.0-ps5/ps5
+
+- ps5-payload-sdk (ps5-payload-dev), GPL-3.0, revision dfcd88c5:
+  https://github.com/ps5-payload-dev/sdk
+- ps5-native-app-boilerplate, Copyright (C) 2026 BlackBearReloaded, GPL-3.0-or-later:
+  start code, linker layout and the file sce_module/libc.prx, built from its source
+  (revision 1b8dc01): https://github.com/BlackBearRevived/ps5-native-app-boilerplate
+- dr_mp3 by David Reid, public domain or MIT-0: https://github.com/mackron/dr_libs
+- stb_image, stb_truetype by Sean Barrett, public domain or MIT: https://github.com/nothings/stb
+- Fonts Barlow, Figtree, Kalam and Montserrat, SIL Open Font License 1.1.
+  The license texts are in PPSA99150/assets/fonts.
+
+Artwork and stickers are not covered by the GPL. Music, covers and lyrics come from
+third-party fan services and belong to their respective rights holders.

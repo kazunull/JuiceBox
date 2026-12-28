@@ -1,0 +1,35 @@
+Unofficial Juice WRLD fan music player for PS4 and PS5.
+
+=== PS4: VERSION 1.04 ===
+Tested on firmware 14.02.
+- Background playback: the music keeps playing in the home menu and in games. Turn it on: Settings > "Background playback" > restart the app. Requires GoldHEN
+- Weekly Cup: one quiz round per day, leaderboard, medals and a crown for the winner
+- 999 Collection: collect 300 song cards in four tiers
+- Card packs: every day, for cup medals and every 5 levels
+- Auto-DJ with its own section, USB export of your downloads
+- English and German
+
+=== PS5: VERSION 2.0 ===
+Native PS5 app, tested on firmware 14.42. No background playback.
+- New look with six color themes and a new home screen
+- Discover: news, timeline, top lists, snippets, covers and your own stats
+- 999 GRID: a block puzzle with your music
+- Crossfade, backup and restore
+- English, German, French, Spanish and Russian
+- Weekly Cup, 999 Collection and card packs included
+
+=== BOTH VERSIONS ===
+- Library, albums, search, tracker and daily charts
+- 999 FM live radio and Auto-DJ with synced lyrics
+- Live chat with level badges and stickers
+- Favorites, playlists and downloads
+- Quiz, levels and party voting
+
+Requires an internet connection. Chat, cup and cards need a nickname, which you create in the app. Be respectful in the chat: no spam, links or personal data.
+
+PRIVACY
+The server stores your nickname, messages, reports, level, cup results, cards and a random installation ID. IP addresses are used only for spam protection and moderation.
+
+Source code (GPL-3.0): https://github.com/kazunull/JuiceBox
+
+Music, covers and lyrics come from third-party fan sources. Not affiliated with the artist's estate or label.

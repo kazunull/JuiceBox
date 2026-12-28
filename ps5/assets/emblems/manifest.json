@@ -1,0 +1,531 @@
+{
+ "sheet": "refs/level_rewards_sheet_source.jpg",
+ "items": [
+  {
+   "file": "assets/emblems/lvl_01.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    161,
+    119,
+    863,
+    905
+   ],
+   "margin": 0.1162,
+   "label_rect": [
+    434,
+    742,
+    158,
+    57
+   ],
+   "diff_top": 1.625
+  },
+  {
+   "file": "assets/emblems/lvl_02.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    159,
+    119,
+    864,
+    905
+   ],
+   "margin": 0.1162,
+   "label_rect": [
+    429,
+    737,
+    158,
+    57
+   ],
+   "diff_top": 1.647
+  },
+  {
+   "file": "assets/emblems/lvl_03.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    144,
+    118,
+    880,
+    906
+   ],
+   "margin": 0.1152,
+   "label_rect": [
+    422,
+    738,
+    186,
+    57
+   ],
+   "diff_top": 1.748
+  },
+  {
+   "file": "assets/emblems/lvl_04.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    153,
+    120,
+    870,
+    904
+   ],
+   "margin": 0.1172,
+   "label_rect": [
+    414,
+    735,
+    186,
+    57
+   ],
+   "diff_top": 1.6
+  },
+  {
+   "file": "assets/emblems/lvl_05.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    107,
+    118,
+    917,
+    906
+   ],
+   "margin": 0.1045,
+   "label_rect": [
+    413,
+    736,
+    191,
+    57
+   ],
+   "diff_top": 1.534
+  },
+  {
+   "file": "assets/emblems/lvl_06.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    153,
+    112,
+    870,
+    912
+   ],
+   "margin": 0.1094,
+   "label_rect": [
+    407,
+    735,
+    196,
+    67
+   ],
+   "diff_top": 1.686
+  },
+  {
+   "file": "assets/emblems/lvl_07.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    101,
+    118,
+    923,
+    906
+   ],
+   "margin": 0.0986,
+   "label_rect": [
+    412,
+    741,
+    191,
+    57
+   ],
+   "diff_top": 1.316
+  },
+  {
+   "file": "assets/emblems/lvl_08.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    110,
+    95,
+    913,
+    929
+   ],
+   "margin": 0.0928,
+   "label_rect": [
+    416,
+    756,
+    191,
+    57
+   ],
+   "diff_top": 1.633
+  },
+  {
+   "file": "assets/emblems/lvl_09.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    104,
+    97,
+    919,
+    926
+   ],
+   "margin": 0.0947,
+   "label_rect": [
+    415,
+    753,
+    196,
+    57
+   ],
+   "diff_top": 1.672
+  },
+  {
+   "file": "assets/emblems/lvl_10.png",
+   "source": "refs/emblems_v6_final_sheet.jpg",
+   "size": [
+    1024,
+    1024
+   ],
+   "bbox": [
+    61,
+    64,
+    962,
+    960
+   ],
+   "margin": 0.0596,
+   "label_rect": [
+    367,
+    761,
+    273,
+    52
+   ],
+   "diff_top": 1.624
+  },
+  {
+   "file": "assets/emblems/emoji_01.png",
+   "source_rect": [
+    228,
+    1160,
+    388,
+    1408
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.3798,
+   "saturation_after": 0.4778,
+   "edge_rgb_mean": 192.5
+  },
+  {
+   "file": "assets/emblems/emoji_02.png",
+   "source_rect": [
+    520,
+    1160,
+    652,
+    1408
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4183,
+   "saturation_after": 0.5115,
+   "edge_rgb_mean": 176.0
+  },
+  {
+   "file": "assets/emblems/emoji_03.png",
+   "source_rect": [
+    760,
+    1164,
+    964,
+    1364
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4546,
+   "saturation_after": 0.6023,
+   "edge_rgb_mean": 181.5
+  },
+  {
+   "file": "assets/emblems/emoji_04.png",
+   "source_rect": [
+    1016,
+    1196,
+    1264,
+    1340
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.2543,
+   "saturation_after": 0.305,
+   "edge_rgb_mean": 201.2
+  },
+  {
+   "file": "assets/emblems/emoji_05.png",
+   "source_rect": [
+    1320,
+    1184,
+    1512,
+    1352
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.3627,
+   "saturation_after": 0.4587,
+   "edge_rgb_mean": 199.8
+  },
+  {
+   "file": "assets/emblems/emoji_06.png",
+   "source_rect": [
+    1580,
+    1176,
+    1800,
+    1360
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.1393,
+   "saturation_after": 0.2269,
+   "edge_rgb_mean": 200.5
+  },
+  {
+   "file": "assets/emblems/emoji_07.png",
+   "source_rect": [
+    208,
+    1432,
+    404,
+    1628
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4238,
+   "saturation_after": 0.5514,
+   "edge_rgb_mean": 180.4
+  },
+  {
+   "file": "assets/emblems/emoji_08.png",
+   "source_rect": [
+    772,
+    1440,
+    952,
+    1624
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.3267,
+   "saturation_after": 0.4435,
+   "edge_rgb_mean": 192.5
+  },
+  {
+   "file": "assets/emblems/emoji_09.png",
+   "source_rect": [
+    476,
+    1428,
+    688,
+    1628
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4503,
+   "saturation_after": 0.6252,
+   "edge_rgb_mean": 185.8
+  },
+  {
+   "file": "assets/emblems/emoji_10.png",
+   "source_rect": [
+    1032,
+    1444,
+    1248,
+    1624
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4624,
+   "saturation_after": 0.576,
+   "edge_rgb_mean": 187.0
+  },
+  {
+   "file": "assets/emblems/emoji_11.png",
+   "source_rect": [
+    1320,
+    1432,
+    1512,
+    1628
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.1293,
+   "saturation_after": 0.1908,
+   "edge_rgb_mean": 182.8
+  },
+  {
+   "file": "assets/emblems/emoji_12.png",
+   "source_rect": [
+    1608,
+    1432,
+    1776,
+    1676
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.331,
+   "saturation_after": 0.4241,
+   "edge_rgb_mean": 212.6
+  },
+  {
+   "file": "assets/emblems/emoji_13.png",
+   "source_rect": [
+    200,
+    1704,
+    432,
+    1888
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.128,
+   "saturation_after": 0.217,
+   "edge_rgb_mean": 200.3
+  },
+  {
+   "file": "assets/emblems/emoji_14.png",
+   "source_rect": [
+    480,
+    1692,
+    692,
+    1888
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4263,
+   "saturation_after": 0.573,
+   "edge_rgb_mean": 181.9
+  },
+  {
+   "file": "assets/emblems/emoji_15.png",
+   "source_rect": [
+    752,
+    1696,
+    972,
+    1884
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.2597,
+   "saturation_after": 0.3407,
+   "edge_rgb_mean": 176.5
+  },
+  {
+   "file": "assets/emblems/emoji_16.png",
+   "source_rect": [
+    1032,
+    1724,
+    1244,
+    1876
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.1852,
+   "saturation_after": 0.2559,
+   "edge_rgb_mean": 212.1
+  },
+  {
+   "file": "assets/emblems/emoji_17.png",
+   "source_rect": [
+    1320,
+    1680,
+    1516,
+    1896
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.2872,
+   "saturation_after": 0.4087,
+   "edge_rgb_mean": 166.4
+  },
+  {
+   "file": "assets/emblems/emoji_18.png",
+   "source_rect": [
+    1576,
+    1704,
+    1812,
+    1892
+   ],
+   "size": [
+    512,
+    512
+   ],
+   "family": "eigene Farbe",
+   "saturation_before": 0.4643,
+   "saturation_after": 0.5582,
+   "edge_rgb_mean": 191.4
+  }
+ ]
+}

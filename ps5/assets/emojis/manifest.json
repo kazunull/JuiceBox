@@ -1,0 +1,112 @@
+{
+ "emojis": [
+  {
+   "index": 1,
+   "code": ":world:",
+   "level": 1,
+   "file": "assets/emblems/emoji_01.png"
+  },
+  {
+   "index": 2,
+   "code": ":juice:",
+   "level": 3,
+   "file": "assets/emblems/emoji_02.png"
+  },
+  {
+   "index": 3,
+   "code": ":think:",
+   "level": 5,
+   "file": "assets/emblems/emoji_03.png"
+  },
+  {
+   "index": 4,
+   "code": ":angel:",
+   "level": 7,
+   "file": "assets/emblems/emoji_04.png"
+  },
+  {
+   "index": 5,
+   "code": ":heartbreak:",
+   "level": 10,
+   "file": "assets/emblems/emoji_05.png"
+  },
+  {
+   "index": 6,
+   "code": ":headphones:",
+   "level": 16,
+   "file": "assets/emblems/emoji_06.png"
+  },
+  {
+   "index": 7,
+   "code": ":hoodie:",
+   "level": 18,
+   "file": "assets/emblems/emoji_07.png"
+  },
+  {
+   "index": 8,
+   "code": ":mask:",
+   "level": 18,
+   "file": "assets/emblems/emoji_08.png"
+  },
+  {
+   "index": 9,
+   "code": ":peace:",
+   "level": 20,
+   "file": "assets/emblems/emoji_09.png"
+  },
+  {
+   "index": 10,
+   "code": ":crown:",
+   "level": 20,
+   "file": "assets/emblems/emoji_10.png"
+  },
+  {
+   "index": 11,
+   "code": ":cups:",
+   "level": 20,
+   "file": "assets/emblems/emoji_11.png"
+  },
+  {
+   "index": 12,
+   "code": ":smile:",
+   "level": 22,
+   "file": "assets/emblems/emoji_12.png"
+  },
+  {
+   "index": 13,
+   "code": ":mic:",
+   "level": 25,
+   "file": "assets/emblems/emoji_13.png"
+  },
+  {
+   "index": 14,
+   "code": ":mood:",
+   "level": 25,
+   "file": "assets/emblems/emoji_14.png"
+  },
+  {
+   "index": 15,
+   "code": ":ascended:",
+   "level": 30,
+   "file": "assets/emblems/emoji_15.png"
+  },
+  {
+   "index": 16,
+   "code": ":cassette:",
+   "level": 35,
+   "file": "assets/emblems/emoji_16.png"
+  },
+  {
+   "index": 17,
+   "code": ":lowkey:",
+   "level": 40,
+   "file": "assets/emblems/emoji_17.png"
+  },
+  {
+   "index": 18,
+   "code": ":max:",
+   "level": 50,
+   "file": "assets/emblems/emoji_18.png"
+  }
+ ]
+}
