@@ -13,11 +13,14 @@
 
 ## Installation
 
-1. Load your jailbreak with kstuff and ShadowMountPlus.
-2. Unzip `JuiceBox-PS5-2.0.zip` and copy the folder `PPSA99150` to `/data/homebrew/` on the console.
-3. JuiceBox appears on the home screen.
+Load your jailbreak with kstuff, then use **one** of the two ways:
 
-Tested on firmware **14.42** only. Details are in `INSTALL.txt`.
+- **PKG:** install `JuiceBox-PS5-2.0.pkg` with a PS5 package installer (tested with nexHEN).
+- **Folder:** unzip `JuiceBox-PS5-2.0.zip` and copy the folder `PPSA99150` to `/data/homebrew/` on the console. Requires ShadowMountPlus, details are in `INSTALL.txt`.
+
+Do not use both at once. Before you switch from the folder to the PKG, make a backup in the app, remove the folder from `/data/homebrew/` and delete JuiceBox from the home screen.
+
+Tested on firmware **14.42** only.
 
 ## Good to know
 

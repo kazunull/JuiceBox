@@ -129,10 +129,14 @@ The PS4 version is still 1.04 and keeps its own look for now. A PS4 version of 2
 
 ## Installation on PS5
 
-1. Jailbroken PS5 with kstuff and ShadowMountPlus loaded. Tested on firmware 14.42 only.
-2. Download `JuiceBox-PS5-2.0.zip` from the [PS5 release](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5) and unzip it.
-3. Copy the folder `PPSA99150` to `/data/homebrew/` on the console, for example over FTP.
-4. JuiceBox appears on the home screen. Start it with an internet connection.
+Requires a jailbroken PS5 with kstuff loaded. Tested on firmware 14.42 only. Get the files from the [PS5 release](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5) and use **one** of the two ways:
+
+- **PKG:** install `JuiceBox-PS5-2.0.pkg` with a PS5 package installer (tested with nexHEN).
+- **Folder:** unzip `JuiceBox-PS5-2.0.zip` and copy the folder `PPSA99150` to `/data/homebrew/` on the console. Requires ShadowMountPlus.
+
+Do not use both at once. Before you switch from the folder to the PKG, make a backup in **Settings → Music & storage**, remove the folder from `/data/homebrew/` and delete JuiceBox from the home screen.
+
+Start JuiceBox with an internet connection.
 
 There is no background playback on PS5: the music stops when you leave the app. Close JuiceBox before you put the console into rest mode.
 
