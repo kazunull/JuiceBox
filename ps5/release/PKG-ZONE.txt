@@ -1,29 +1,27 @@
-Unofficial Juice WRLD fan music player for PS4 and PS5.
+Unofficial Juice WRLD fan music player for PS4 (version 2.0) and PS5 (version 2.01).
 
-=== PS4: VERSION 1.04 ===
-Tested on firmware 14.02.
-- Background playback: the music keeps playing in the home menu and in games. Turn it on: Settings > "Background playback" > restart the app. Requires GoldHEN
-- Weekly Cup: one quiz round per day, leaderboard, medals and a crown for the winner
-- 999 Collection: collect 300 song cards in four tiers
-- Card packs: every day, for cup medals and every 5 levels
-- Auto-DJ with its own section, USB export of your downloads
-- English and German
-
-=== PS5: VERSION 2.0 ===
-Native PS5 app, tested on firmware 14.42. No background playback.
+=== FEATURES ===
 - New look with six color themes and a new home screen
-- Discover: news, timeline, top lists, snippets, covers and your own stats
-- 999 GRID: a block puzzle with your music
-- Crossfade, backup and restore
-- English, German, French, Spanish and Russian
-- Weekly Cup, 999 Collection and card packs included
-
-=== BOTH VERSIONS ===
 - Library, albums, search, tracker and daily charts
 - 999 FM live radio and Auto-DJ with synced lyrics
+- Radio: listener votes, songs until the DJ, hint when a favorite is up next
 - Live chat with level badges and stickers
-- Favorites, playlists and downloads
-- Quiz, levels and party voting
+- Discover: news, timeline, top lists, snippets, covers and your own stats
+- 999 GRID, quiz, Weekly Cup, 999 Collection and card packs
+- Favorites, playlists, downloads, crossfade, backup and restore
+- English, German, French, Spanish and Russian
+
+=== PS4: VERSION 2.0 ===
+Tested on firmware 14.02. Install over 1.04, your data stays.
+- Background playback in the home menu and in games: Settings > Playback > "Background playback", then restart the app. Requires GoldHEN
+- Checks for updates at every start and downloads them to /data/pkg
+- 1.04 can no longer use the live chat, please update
+
+=== PS5: VERSION 2.01 ===
+Native PS5 app, tested on firmware 14.42 with kstuff and nexHEN. Install over 2.0, your data stays.
+- New: updates are downloaded to /data/pkgs, you install them with the Package Installer
+- Fixed: remixes are no longer muted on the live radio
+- No background playback, close the app before rest mode
 
 Requires an internet connection. Chat, cup and cards need a nickname, which you create in the app. Be respectful in the chat: no spam, links or personal data.
 

@@ -1,10 +1,13 @@
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <ps5.h>
 #include "json_scan.h"
 #include "log.h"
 #include "net.h"
+#include "sha256.h"
 #include "update.h"
 #ifdef KZ_PREVIEW
 #define KZ_VERSION "2.0"
@@ -22,10 +25,11 @@ int update_newer(const char *latest, const char *current)
     return 0;
 }
 
-int update_find(const char *json, const char *current, char out[16])
+int update_find(const char *json, const char *current, UpdatePackage *out)
 {
     const char *end = json + strlen(json), *list = js_ws(json, end);
-    char best[16] = "", name[96];
+    char name[96], digest[80];
+    memset(out, 0, sizeof(*out));
     if (list >= end || *list != '[' || js_skip_value(list, end) == NULL) return -1;
     for (const char *r = js_list_first(list, end); r && *r != ']'; r = js_list_next(r, end)) {
         const char *draft = js_field(r, end, "draft"), *beta = js_field(r, end, "prerelease");
@@ -34,27 +38,61 @@ int update_find(const char *json, const char *current, char out[16])
             const char *field = js_field(a, end, "name"), *version = name + sizeof(UPDATE_FILE) - 1;
             if (!field || !js_string(field, end, name, sizeof(name)) || strncmp(name, UPDATE_FILE, sizeof(UPDATE_FILE) - 1)) continue;
             size_t n = strspn(version, "0123456789.");
-            while (n && version[n-1] == '.') n--;           /* der Punkt vor der Dateiendung */
-            if (!n || n >= sizeof(best) || *version == '.') continue;
-            name[version - name + n] = 0;
-            if (update_newer(version, *best ? best : current)) memcpy(best, version, n + 1);
+            if (n < 2 || n > sizeof(out->version) || *version == '.' || strcmp(version + n - 1, ".pkg")) continue;
+            name[version - name + n - 1] = 0;
+            if (!update_newer(version, *out->version ? out->version : current)) continue;
+            memset(out, 0, sizeof(*out));
+            strcpy(out->version, version);
+            /* Ohne Pruefsumme von GitHub bleibt die Adresse leer, dann wird nichts geladen. */
+            if (js_int(js_field(a, end, "size"), 1 << 16, 512 << 20, &out->size) &&
+                js_text(js_field(a, end, "digest"), end, digest, sizeof(digest)) && strlen(digest) == 71 &&
+                !strncmp(digest, "sha256:", 7) && strspn(digest + 7, "0123456789abcdef") == 64 &&
+                js_text(js_field(a, end, "browser_download_url"), end, out->url, sizeof(out->url)) &&
+                !strncmp(out->url, UPDATE_PKG_URL, sizeof(UPDATE_PKG_URL) - 1)) strcpy(out->sha, digest + 7);
+            else out->url[0] = 0;
         }
     }
-    memcpy(out, best, sizeof(best));
-    return *best != 0;
+    return *out->version != 0;
 }
 
+/* Das Paket gehoert dem Thread, bis state (mit Release) auf LOADING steht oder der Thread fertig ist; danach nur noch lesen. */
 static pthread_t worker;
 static int running, finished, result, state = UPDATE_NONE;
-static char found[16], available[16];                       /* found gehoert bis zum Join dem Thread */
+static UpdatePackage package;
 static uint64_t next_check;
 
-static void *check(void *unused)
+static void package_path(char out[96]) { snprintf(out, 96, UPDATE_DIR "/" UPDATE_FILE "%s.pkg", package.version); }
+
+static int package_ok(const char *path)
+{
+    char sha[65];
+    return sha256_file(path, sha) && !strcmp(sha, package.sha);
+}
+
+static int load(void)
+{
+    char path[96];
+    package_path(path);
+    if (!*package.url) { kz_log("[update] %s has no usable package", package.version); return UPDATE_BROKEN; }
+    mkdir(UPDATE_DIR, 0777);
+    if (package_ok(path)) { kz_log("[update] %s already there", path); return UPDATE_READY; }
+    int rc = net_download_file(package.url, path), ok = rc == 0 && package_ok(path);
+    kz_log("[update] %s rc=%d ok=%d", path, rc, ok);
+    if (rc == 0 && !ok) remove(path);
+    return ok ? UPDATE_READY : UPDATE_BROKEN;
+}
+
+static void *work(void *unused)
 {
     (void)unused;
     char *text = NULL;
-    result = net_get(UPDATE_URL, &text, NULL, 512*1024) >= 0 && text ? update_find(text, KZ_VERSION, found) : -1;
+    int found = net_get(UPDATE_URL, &text, NULL, 512*1024) >= 0 && text ? update_find(text, KZ_VERSION, &package) : -1;
     free(text);
+    result = found ? UPDATE_FAILED : UPDATE_CURRENT;
+    if (found > 0) {
+        __atomic_store_n(&state, UPDATE_LOADING, __ATOMIC_RELEASE);
+        result = load();
+    }
     __atomic_store_n(&finished, 1, __ATOMIC_RELEASE);
     return NULL;
 }
@@ -64,8 +102,9 @@ void update_check(void)
     if (running) return;
     finished = 0;
     next_check = sceKernelGetProcessTime() + 6*3600*1000000ULL;
-    running = kz_thread_start(&worker, check, NULL, KZ_THREAD_STACK, 0) == 0;
-    state = running ? UPDATE_BUSY : UPDATE_FAILED;
+    state = UPDATE_BUSY;
+    running = kz_thread_start(&worker, work, NULL, KZ_THREAD_STACK, 0) == 0;
+    if (!running) state = UPDATE_FAILED;
 }
 
 void update_tick(void)
@@ -74,15 +113,25 @@ void update_tick(void)
         if (!__atomic_load_n(&finished, __ATOMIC_ACQUIRE)) return;
         pthread_join(worker, NULL);
         running = 0;
-        state = result > 0 ? UPDATE_FOUND : result ? UPDATE_FAILED : UPDATE_CURRENT;
-        if (result >= 0) memcpy(available, found, sizeof(available));
-        kz_log("[update] state=%d version=%s", state, available);
+        state = result;
+        kz_log("[update] state=%d version=%s", state, package.version);
         return;
     }
     const uint64_t now = sceKernelGetProcessTime();
     if (!next_check) next_check = now + 20*1000000ULL;      /* der Start gehoert der Musik */
-    else if (now >= next_check) update_check();
+    else if (state != UPDATE_READY && now >= next_check) update_check();
 }
 
-int update_state(void) { return state; }
-const char *update_version(void) { return available; }
+int update_state(void) { return __atomic_load_n(&state, __ATOMIC_ACQUIRE); }
+const char *update_version(void) { return update_state() == UPDATE_BUSY ? "" : package.version; }
+
+int update_percent(void)
+{
+    char path[96], part[104];
+    if (update_state() != UPDATE_LOADING || !package.size) return 0;
+    package_path(path);
+    snprintf(part, sizeof(part), "%s.part", path);              /* so nennt net.c die halbe Datei */
+    long have = kz_file_size(part);
+    if (have < 0) have = kz_file_size(path);                    /* fertig, wird gerade geprueft */
+    return have <= 0 ? 0 : have >= package.size ? 100 : (int)(have * 100LL / package.size);
+}

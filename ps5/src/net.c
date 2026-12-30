@@ -35,6 +35,7 @@
 #define NET_HEADER_OVERWRITE 0           /* SCE_HTTP_HEADER_OVERWRITE */
 #define NET_HTTPS_FLAG_SERVER_VERIFY 0x01u
 #define NET_MAX_REDIRECTS    5
+#define NET_HEADER_MAX       (32 * 1024)          /* ab Werk 5000 Bytes, GitHub schickt beim Download ueber 5700 */
 #define NET_URL_MAX          2048
 #define RESPONSE_LIMIT       (64u * 1024 * 1024)        /* Obergrenze fuer Antworten im Speicher */
 #define DOWNLOAD_LIMIT       (1024LL * 1024 * 1024)     /* groesste Datei, die gespeichert wird */
@@ -179,6 +180,8 @@ static int open_once(NetStream *s, const char *url, int64_t range_start, const c
     sceHttpSetResolveTimeOut(s->tpl, station ? 3000000 : 10000000);
     sceHttpSetSendTimeOut(s->tpl, station ? 3000000 : 15000000);
     sceHttpSetRecvTimeOut(s->tpl, (uint32_t)(station ? (stream ? 6000000 : 4000000) : 20000000));
+    ret = sceHttpSetResponseHeaderMaxSize(s->tpl, NET_HEADER_MAX);
+    if (ret < 0) kz_log("[net] header limit 0x%08X", ret);
 
     s->conn = sceHttpCreateConnectionWithURL(s->tpl, url, true);
     if (s->conn < 0) { s->conn = 0; return -11; }
@@ -272,6 +275,13 @@ static int net_url_allowed(const char *url, const char *target, int64_t range_st
         return !body && !range_start && !strcmp(url, target) && !strpbrk(url, " \r\n\t#\\") &&
                !strstr(url, "/../");
     if (!strcmp(url, UPDATE_URL)) return !body && !range_start && !strcmp(url, target);
+    if (!strncmp(url, UPDATE_PKG_URL, sizeof(UPDATE_PKG_URL) - 1)) {     /* GitHub leitet auf seinen Dateispeicher um */
+        static const char store[] = "https://release-assets.githubusercontent.com/";
+        const char *path = url + sizeof(UPDATE_PKG_URL) - 1;
+        return !body && !range_start && !tls_check_disabled() && !strstr(path, "..") &&
+               !path[strspn(path, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-/")] &&
+               (!strcmp(url, target) || (!strncmp(target, store, sizeof(store) - 1) && !strpbrk(target, " \r\n")));
+    }
     if (!strcmp(url, RADIO_STREAM_URL) || !strcmp(url, RADIO_LIVE_URL))
         return !body && range_start == 0 && !strcmp(url, target);
     if (!strcmp(url, MUSIC_LIST_URL))

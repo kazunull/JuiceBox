@@ -1580,9 +1580,8 @@ static void mini_download(void)
     toast(transfer.running ? KZ_TR("Download gestartet", "Download started") : KZ_TR("Download konnte nicht starten", "Could not start the download"));
 }
 
-static int mini_liked(void)
+static int track_liked(const ApiTrack *t)
 {
-    const ApiTrack *t = mini_song();
     if (!t || !profile_active()) return 0;
     for (unsigned i=0; i<profile_track_count(); i++) {
         const ProfileTrack *item = profile_track(i);
@@ -1592,6 +1591,8 @@ static int mini_liked(void)
     }
     return 0;
 }
+
+static int mini_liked(void) { return track_liked(mini_song()); }
 
 static void mini_save(int playlist)
 {
@@ -2303,7 +2304,7 @@ static void radio_sync(const RadioInfo *station, uint64_t now)
         /* Erst hier: vorher laeuft hoerbar noch der alte Titel, sein Anker gilt weiter. */
         if (change || !station->sampled_at) lyric_n = 0;
         static uint64_t voted;                    /* letzte gesehene Abstimmung */
-        if (!other && station->skip_needed) voted = station->skip_yes*2 >= station->skip_needed ? station->sampled_at : 0;
+        if (!other && station->vote == VOTE_SKIP) voted = station->vote_yes*2 >= station->vote_needed ? station->sampled_at : 0;
         if (live && listening && other && *g_radio.title && station->status == 1 && g_radio.status == 1) {
             int early = !station->ad && !g_radio.ad && g_radio.duration > 0 && prediction < g_radio.duration - 15;
             int vote = voted && now - voted < 60000000;
@@ -2621,7 +2622,7 @@ static uint64_t frame_signature(void)
         g.tab, g.focus, g.home_sel, g.home_quick, g.home_category, g.home_page, g.home_count,
         profile_menu.page, profile_menu.row, profile_menu.list, profile_menu.revision, ST->qhash, ST->index,
         g.cover_revision, g.mini_sel, g.ctrl_sel, g.sel, g.scroll_player, g.scroll_library, g.scroll_search,
-        discover_revision(), explore_revision(), g_radio.status, (int)g_radio.elapsed, fm.revision, fm_lyrics.serial, fm_line, g.head, g.nav, opt_state.armed, opt_job.busy, opt_job.ms[0], opt_job.ms[1], update_state(), cards_summary().packs,
+        discover_revision(), explore_revision(), g_radio.status, (int)g_radio.elapsed, fm.revision, fm_lyrics.serial, fm_line, g.head, g.nav, opt_state.armed, opt_job.busy, opt_job.ms[0], opt_job.ms[1], update_state()*128+update_percent(), cards_summary().packs,
         g.tab == TAB_RADIO && !emblem_reduced_motion() ? (int64_t)anim : 0,
         theme_get(), ui_motion() ? (int64_t)(sceKernelGetProcessTime()/33000) : 0,       /* bewegter Hintergrund: 30 Bilder */
         tracker_revision(), charts_revision(),
@@ -2925,11 +2926,13 @@ int main(void)
         cloud_tick();
         update_tick();
         static int update_told;
-        if (!update_told && *update_version()) {
-            char line[96];
-            snprintf(line, sizeof(line), KZ_TR("JuiceBox %s ist da. Mehr dazu in den Optionen.", "JuiceBox %s is out. See the settings."), update_version());
-            toast(line);
-            update_told = 1;
+        if (update_told != update_state()) {
+            char line[128] = "";
+            update_told = update_state();
+            if (update_told == UPDATE_LOADING) snprintf(line, sizeof(line), KZ_TR("JuiceBox %s ist da und wird geladen", "JuiceBox %s is out and is downloading"), update_version());
+            if (update_told == UPDATE_READY) snprintf(line, sizeof(line), KZ_TR("JuiceBox %s ist geladen. Installieren im Package Installer.", "JuiceBox %s is ready. Install it in the Package Installer."), update_version());
+            if (update_told == UPDATE_BROKEN) snprintf(line, sizeof(line), KZ_TR("JuiceBox %s ist da. Mehr dazu in den Optionen.", "JuiceBox %s is out. See the settings."), update_version());
+            if (*line) toast(line);
         }
         int bug, sent = cloud_report_done(&bug);
         if (sent > 0) toast(bug ? KZ_TR("Fehler gemeldet, danke dir", "Problem reported, thank you")

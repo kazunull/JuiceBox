@@ -1,7 +1,7 @@
 # JuiceBox fuer PS5 - native App in der normalen Sandbox (x86_64-sie-ps5, ps5-payload-dev/sdk).
 # Uebersetzt und bindet die App. Ergebnis: build/ps5/app-pie.elf (noch keine startbare eboot.bin).
 
-VERSION  := 2.0
+VERSION  := 2.01
 SDK      ?= C:/ps5-payload-sdk
 CC       := clang
 LD       := ld.lld

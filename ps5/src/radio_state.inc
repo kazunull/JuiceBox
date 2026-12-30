@@ -1,19 +1,10 @@
 static int fm_on(void) { return ST->radio || fm.started || fm.waiting; }
 
-/* Remix/KI: vom Admin gesperrt, oder der Titel sagt es selbst. Offizielle Veroeffentlichungen
- * duerfen "Remix" heissen, solange sie nicht gesperrt sind. */
-static int fm_unwanted(const ApiTrack *track, const char *title)
-{
-    if (cloud_blocked(title)) return 1;
-    if (!cloud_marked(title)) return 0;
-    return !(track && cloud_marked(track->title) &&
-             !strncmp(track->path, API_RELEASED_ROOT, sizeof(API_RELEASED_ROOT) - 1));
-}
-
+/* Nur was nach Meldungen auf der Sperrliste des Servers steht; "Remix" im Titel allein sperrt nichts. */
 static int fm_live_unwanted(void)
 {
     return ST->radio && g_radio.status == 1 && !g_radio.ad && *g_radio.title &&
-           fm_unwanted(mini_song(), g_radio.title);
+           cloud_blocked(g_radio.title);
 }
 
 /* Nur auf dieser Konsole stumm, bis der Sender weiterspringt. */
@@ -152,7 +143,7 @@ static void fm_fill(void)
         int choice = fm.pool[index];
         if (++index == fm.pool_count) index = 0;
         const ApiTrack *track = &g_tracks[choice];
-        if (!music_track_path(track->path) || fm_unwanted(track, track->title)) continue;
+        if (!music_track_path(track->path) || cloud_blocked(track->title)) continue;
         uint64_t key = fm_key(track);
         if (radio_excluded(key) || (fm.started && key == fm_key(&fm.track)) || key == fm.live.key)
             continue;
@@ -193,7 +184,7 @@ static int fm_send(void)
     for (int tries = 0; fm.pool_count && tries < 10*FM_AHEAD && n < FM_AHEAD; tries++) {
         fm.rng = fm.rng*1664525u+1013904223u;
         const ApiTrack *track = &g_tracks[fm.pool[(fm.rng >> 8) % (unsigned)fm.pool_count]];
-        if (!music_track_path(track->path) || fm_unwanted(track, track->title) || radio_excluded(fm_key(track))) continue;
+        if (!music_track_path(track->path) || cloud_blocked(track->title) || radio_excluded(fm_key(track))) continue;
         int i = 0;
         while (i < n && strcmp(paths[i], track->path)) i++;
         if (i == n) paths[n++] = track->path;
@@ -290,6 +281,16 @@ static void fm_tick(int catalog_changed)
         fm.live.key = track ? fm_key(track) : radio_track_key(g_radio.title);
         radio_art(fm.live.cover, sizeof(fm.live.cover));
         snprintf(live_id, sizeof(live_id), "%s", g_radio.id);
+    }
+    static char announced[sizeof(g_radio.next_title)];
+    if (live_track && g_archive_count && strcmp(announced, g_radio.next_title)) {
+        snprintf(announced, sizeof(announced), "%s", g_radio.next_title);
+        const int next = *announced ? music_match_radio(g_tracks, g_archive_count, announced, "") : -1;
+        if (next >= 0 && track_liked(&g_tracks[next])) {
+            char text[sizeof(g.toast)];
+            snprintf(text, sizeof(text), KZ_TR("Gleich im Radio, dein Favorit: %s", "Up next on the radio, your favorite: %s"), announced);
+            toast(text);
+        }
     }
     fm_follow();
     if (fm.started && !remote_radio_active()) fm_finish_local();

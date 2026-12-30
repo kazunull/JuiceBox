@@ -9,3 +9,6 @@ static inline void *home_realloc(void *p,size_t n) { ++home_allocations; return 
 #define malloc home_malloc
 #define calloc home_calloc
 #define realloc home_realloc
+#ifndef UPDATE_DIR
+#define UPDATE_DIR "build/preview/pkgs"
+#endif

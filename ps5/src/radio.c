@@ -18,6 +18,12 @@ static int s_done;
 static time_t s_poll_after, s_last_good;
 static RadioInfo s_info;
 
+static int js_count(const char *object, const char *end, const char *name)
+{
+    const char *p = object ? js_field(object, end, name) : NULL;
+    return p && *p >= '0' && *p <= '9' ? (int)strtol(p, NULL, 10) : 0;
+}
+
 int radio_parse(const char *json, size_t length, RadioInfo *info)
 {
     const char *end = json + length;
@@ -69,14 +75,30 @@ int radio_parse(const char *json, size_t length, RadioInfo *info)
             }
         }
     }
-    /* Auf der Seite des Senders koennen Hoerer einen Titel fuer alle ueberspringen. */
+    char text[96] = "";
+    const char *state = js_field(root, end, "state");
+    if (state && js_string(state, end, text, sizeof(text))) info->talking = !strcmp(text, "dj_talking");
+    const char *dj = js_field(root, end, "dj_line");           /* "On · every 3-4 songs · ~2 until DJ" */
+    if (dj && js_string(dj, end, text, sizeof(text))) {
+        const char *about = strchr(text, '~');
+        char *rest;
+        const long songs = about ? strtol(about+1, &rest, 10) : 0;
+        if (songs > 0 && songs < 100 && !strncmp(rest, " until DJ", 9)) info->dj_in = (int)songs;
+    }
+    /* Auf der Seite des Senders stimmen Hoerer ueber Ueberspringen und Wuensche ab. */
     const char *vote = js_field(root, end, "vote");
     const char *active = vote ? js_field(vote, end, "active") : NULL;
     const char *kind = vote ? js_field(vote, end, "kind") : NULL;
-    if (active && end - active >= 4 && !strncmp(active, "true", 4) && kind && end - kind >= 6 && !strncmp(kind, "\"skip\"", 6)) {
-        const char *yes = js_field(vote, end, "yes"), *needed = js_field(vote, end, "votes_needed");
-        info->skip_yes = yes && *yes >= '0' && *yes <= '9' ? (int)strtol(yes, NULL, 10) : 0;
-        info->skip_needed = needed && *needed >= '1' && *needed <= '9' ? (int)strtol(needed, NULL, 10) : 1;
+    if (active && end - active >= 4 && !strncmp(active, "true", 4) && kind && js_string(kind, end, text, sizeof(text)))
+        info->vote = !strcmp(text, "skip") ? VOTE_SKIP : !strcmp(text, "queue") ? VOTE_QUEUE : VOTE_NONE;
+    if (info->vote) {
+        info->vote_yes = js_count(vote, end, "yes");
+        info->vote_no = js_count(vote, end, "no");
+        info->vote_left = js_count(vote, end, "seconds_left");
+        info->vote_needed = js_count(vote, end, "votes_needed");
+        if (!info->vote_needed) info->vote_needed = 1;
+        const char *wish = js_field(vote, end, "track");
+        if (wish) js_text(wish, end, info->vote_track, sizeof(info->vote_track));
     }
     const char *total = js_field(root, end, "total_listeners");
     if (total && *total >= '1' && *total <= '9') info->listeners = (int)strtol(total, NULL, 10);

@@ -132,6 +132,7 @@ int sceHttpGetAllResponseHeaders(int id, char **header, size_t *size);
 int sceHttpGetResponseContentLength(int id, int *kind, uint64_t *length);
 int sceHttpReadData(int id, void *data, size_t size);
 int sceHttpSetAutoRedirect(int id, int enable);
+int sceHttpSetResponseHeaderMaxSize(int id, size_t bytes);
 int sceHttpGetAutoRedirect(int id, int *enable);
 int sceHttpSetConnectTimeOut(int id, uint32_t microseconds);
 int sceHttpSetResolveTimeOut(int id, uint32_t microseconds);

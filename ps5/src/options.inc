@@ -510,8 +510,8 @@ static void draw_settings_tab(void)
          KZ_TR("Schreibt die letzten Meldungen der App in eine Datei, am liebsten auf einen USB-Stick.",
                "Writes the latest app messages to a file, preferably on a USB drive.")},
         {KZ_TR("Nach Update suchen", "Check for update"), KZ_TR("Gibt es eine neue PS5-Version?", "Is there a new PS5 version?"),
-         KZ_TR("JuiceBox sieht beim Start selbst nach. Hier fragst du sofort. Es wird nichts von allein eingespielt.",
-               "JuiceBox looks by itself at the start. This asks right away. Nothing is installed on its own.")},
+         KZ_TR("JuiceBox sieht beim Start selbst nach und lädt eine neue Version in den Ordner /data/pkgs. Installieren musst du sie selbst.",
+               "JuiceBox looks by itself at the start and downloads a new version to the folder /data/pkgs. You install it yourself.")},
         {KZ_TR("Optionen zurücksetzen", "Reset settings"), KZ_TR("Alles auf Anfang", "Back to defaults"),
          KZ_TR("Stellt alle Optionen auf den Ausgangswert. Sprache, Favoriten, Profile und Level bleiben.",
                "Restores all settings. Language, favorites, profiles and level stay.")}};
@@ -547,7 +547,7 @@ static void draw_settings_tab(void)
         else ui_text(rows[i][1], x+22, y+in_y+47, 15, THEME_TEXT_DIM, 330);
         options_value(i, value, sizeof(value));
         const char *label = *value ? value : armed ? KZ_TR("Bestätigen", "Confirm") :
-            (opt_job.busy && i == opt_job.row) || (i == O_UPDATE && update_state() == UPDATE_BUSY) ? KZ_TR("Läuft …", "Running …") :
+            (opt_job.busy && i == opt_job.row) || (i == O_UPDATE && (update_state() == UPDATE_BUSY || update_state() == UPDATE_LOADING)) ? KZ_TR("Läuft …", "Running …") :
             i == O_UPDATE ? KZ_TR("Suchen", "Check") : i == O_BUG ? KZ_TR("Schreiben", "Write") : KZ_TR("Ausführen", "Run");
         const float vw = 176, vx = x+w-vw-20, vy = y+(h-36)/2;
         const int lit = *value && strcmp(value, KZ_TR("Aus", "Off"));
@@ -581,13 +581,25 @@ static void draw_settings_tab(void)
         ui_text(KZ_TR("Gemerkt", "Remembered"), in, y, 14, THEME_TEXT_FAINT, iw);
         ui_text(opt_state.title, in, y+20, 18, THEME_ACCENT, iw);
     } else if (sel == O_UPDATE && update_state() != UPDATE_NONE) {
-        const int found = *update_version() && update_state() == UPDATE_FOUND;
+        const int now = update_state(), found = now >= UPDATE_LOADING;
         if (found) snprintf(text, sizeof(text), KZ_TR("Version %s ist da. Du hast %s.", "Version %s is out. You have %s."), update_version(), KZ_VERSION);
-        else snprintf(text, sizeof(text), "%s", update_state() == UPDATE_BUSY ? KZ_TR("GitHub wird gefragt …", "Asking GitHub …") :
-                      update_state() == UPDATE_FAILED ? KZ_TR("GitHub ist gerade nicht erreichbar.", "GitHub cannot be reached right now.") :
+        else snprintf(text, sizeof(text), "%s", now == UPDATE_BUSY ? KZ_TR("GitHub wird gefragt …", "Asking GitHub …") :
+                      now == UPDATE_FAILED ? KZ_TR("GitHub ist gerade nicht erreichbar.", "GitHub cannot be reached right now.") :
                       KZ_TR("Du hast die neueste Version.", "You have the latest version."));
         y = options_text(text, in, y, iw, 17, THEME_ACCENT)+6;
-        if (found) options_text(KZ_TR("Zu finden unter " UPDATE_PAGE, "Get it at " UPDATE_PAGE), in, y, iw, 15, THEME_TEXT_DIM);
+        if (now == UPDATE_LOADING) {
+            snprintf(text, sizeof(text), KZ_TR("Wird geladen: %d %%", "Downloading: %d %%"), update_percent());
+            ui_text(text, in, y, 16, THEME_TEXT_DIM, iw);
+        } else if (now == UPDATE_READY) {
+            y = options_text(KZ_TR("Es ist geladen und geprüft. Schließe JuiceBox, öffne in der nexHEN Toolbox den Package Installer und wähle:",
+                                   "It is downloaded and verified. Close JuiceBox, open the Package Installer in the nexHEN Toolbox and pick:"), in, y, iw, 15, THEME_TEXT_DIM)+4;
+            snprintf(text, sizeof(text), UPDATE_FILE "%s.pkg", update_version());
+            ui_text(text, in, y, 16, THEME_TEXT, iw);
+        } else if (found) {
+            y = options_text(KZ_TR("Das Laden hat nicht geklappt. Prüfe die Internetverbindung und den freien Speicher.",
+                                   "The download did not work. Check the internet connection and the free space."), in, y, iw, 15, THEME_TEXT_DIM)+4;
+            options_text(KZ_TR("Zu finden unter " UPDATE_PAGE, "Get it at " UPDATE_PAGE), in, y, iw, 15, THEME_TEXT_DIM);
+        }
     } else if (sel == O_NET && ((opt_job.busy && opt_job.row == O_NET) || opt_job.ms[0])) {
         const char *const names[2] = {KZ_TR("Musik und Radio", "Music and radio"), KZ_TR("Songdaten", "Song data")};
         for (int i = 0; i < 2; i++) {

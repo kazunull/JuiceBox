@@ -90,34 +90,6 @@ static void song_key(const char *title, char *out, size_t cap)
     out[n] = 0;
 }
 
-int cloud_marked(const char *title)
-{
-    static const char *const marks[] = {"remix","remixed","rmx","nightcore","mashup","slowed","reverb"};
-    int depth = 0;
-    char previous[16] = "";
-    for (const char *p = title; *p; ) {
-        if (*p == '(' || *p == '[') depth++;
-        if ((*p == ')' || *p == ']') && depth) depth--;
-        if (!isalnum((unsigned char)*p)) { p++; continue; }
-        char word[16];
-        size_t n = 0;
-        while (isalnum((unsigned char)*p)) {
-            if (n+1 < sizeof(word)) word[n++] = (char)tolower((unsigned char)*p);
-            p++;
-        }
-        word[n] = 0;
-        for (size_t i = 0; i < sizeof(marks)/sizeof(marks[0]); i++)
-            if (!strcmp(word, marks[i])) return 1;
-        if (!strcmp(previous,"sped") && !strcmp(word,"up")) return 1;
-        /* "AI" nur in Klammern oder als "AI cover", damit normale Titel durchgehen. */
-        if (!strcmp(word,"ai") && depth) return 1;
-        if (!strcmp(previous,"ai") && (!strcmp(word,"cover") || !strcmp(word,"version") ||
-                                       !strcmp(word,"generated") || !strcmp(word,"song"))) return 1;
-        snprintf(previous, sizeof(previous), "%s", word);
-    }
-    return 0;
-}
-
 static char blocked[BLOCK_MAX][64];
 static int blocked_count;
 

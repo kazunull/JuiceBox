@@ -7,9 +7,10 @@
 #include <time.h>
 #include <windows.h>
 #include <ps5.h>
-#define KZ_VERSION "2.0"
+#define KZ_VERSION "2.01"
 #define main app_main
 #define JB_TRACE_LEVEL 0   /* PC-Vorschau: keine Test8-Telemetrie */
+#include "sha256.h"
 #include "../src/main.c"
 #undef main
 #include "clip.h"
@@ -162,6 +163,16 @@ static int explore_mock(const char *url, char **out);
 static int nav_online;
 int net_get(const char *url, char **out, size_t *length, size_t max)
 {
+    if (!strcmp(url, UPDATE_URL) && getenv("JB_UPDATE")) {      /* 1 nicht ladbar, 2 liegt fertig da */
+        char sha[65] = "";
+        FILE *f = NULL;
+        CreateDirectoryA(UPDATE_DIR, NULL);
+        if (atoi(getenv("JB_UPDATE")) == 2) f = fopen(UPDATE_DIR "/JuiceBox-PS5-2.10.pkg", "wb"); else remove(UPDATE_DIR "/JuiceBox-PS5-2.10.pkg");
+        if (f) { fputs("paket", f); fclose(f); sha256_file(UPDATE_DIR "/JuiceBox-PS5-2.10.pkg", sha); }
+        snprintf(*out = malloc(700), 700, "[{\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"JuiceBox-PS5-2.10.pkg\",\"size\":70000,"
+                 "\"digest\":\"sha256:%s\",\"browser_download_url\":\"" UPDATE_PKG_URL "v2.10-ps5/JuiceBox-PS5-2.10.pkg\"}]}]", sha);
+        return 0;
+    }
     if (explore_url(url) || strstr(url, "/v1/comments?") || strstr(url, "/v1/files?") || strstr(url, "/v1/leaderboard?") || strstr(url, "/v1/xp-event")) return explore_mock(url, out);
     if (strstr(url,TRACKER_BASE_URL "/songs") && !strstr(url,"/lyrics")) {
         static const char row[]="{\"id\":\"10-feet-drfl\",\"title\":\"10 Feet\",\"status\":\"%s\",\"era\":\"DRFL\",\"versionLabel\":\"%s\","
@@ -861,16 +872,18 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
     assert(!strcmp(fm_live_title(0,queue_artist,sizeof queue_artist),"B") && !strcmp(queue_artist,"A") && !strcmp(fm_live_title(1,queue_artist,sizeof queue_artist),"C") && !*queue_artist);
     g_radio = (RadioInfo){0};
     const char *vote_test="{\"is_live\":true,\"now_playing\":{\"title\":\"A\"},\"vote\":{\"active\":true,\"kind\":\"skip\",\"yes\":2,\"votes_needed\":4}}";
-    assert(!radio_parse(vote_test,strlen(vote_test),&sample) && sample.skip_yes==2 && sample.skip_needed==4);
+    assert(!radio_parse(vote_test,strlen(vote_test),&sample) && sample.vote==VOTE_SKIP && sample.vote_yes==2 && sample.vote_needed==4 && !sample.talking && !sample.dj_in);
+    const char wish_test[] = "{\"is_live\":true,\"state\":\"dj_talking\",\"dj_line\":\"On \\u00b7 every 3-4 songs \\u00b7 ~2 until DJ\",\"now_playing\":{\"title\":\"A\"},"
+        "\"vote\":{\"active\":true,\"kind\":\"queue\",\"track\":\"Ransom (Remix)\",\"yes\":3,\"no\":1,\"votes_needed\":4,\"seconds_left\":25}}";
+    assert(!radio_parse(wish_test,strlen(wish_test),&sample) && sample.vote==VOTE_QUEUE && sample.vote_yes==3 && sample.vote_no==1 && sample.vote_left==25);
+    assert(sample.talking && sample.dj_in==2 && !strcmp(sample.vote_track,"Ransom (Remix)"));
     const char stale_test[] = "{\"is_live\":true,\"now_playing\":{\"title\":\"A\",\"elapsed_ms\":10000,\"duration_ms\":200000},\"stale_seconds\":3.5}";
     assert(!radio_parse(stale_test,strlen(stale_test),&sample) && sample.elapsed > 13.4 && sample.elapsed < 13.6);
     ApiTrack two[2] = {{.path="x/a.mp3",.title="Empty (v2)"},{.path="x/b.mp3",.title="Empty",.vault_id="7"}};
     assert(music_match_radio(two,2,"Empty (v1)","") == 1 && music_match_radio(two,2,"Empty (v2)","") == 0);
     assert(music_match_radio(two,2,"Other","") == -1);
-    assert(cloud_marked("Lost (Remix)") && cloud_marked("Lost [AI Cover]") && cloud_marked("Lost sped up"));
-    assert(!cloud_marked("Ain't Livin' Right") && !cloud_marked("Lost (v2)") && !cloud_marked("Said Ai"));
     cloud_blocklist_set("{\"blocked\":[\"fakesong\",\"other\"]}");
-    assert(cloud_blocked("Fake Song") && !cloud_blocked("Real Song"));
+    assert(cloud_blocked("Fake Song") && !cloud_blocked("Real Song") && !cloud_blocked("Ransom (Remix)"));
     cloud_blocklist_set("{\"blocked\":[]}");
     assert(!cloud_blocked("Fake Song"));
     {
@@ -970,10 +983,10 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         assert(!strcmp(g_radio.title,"Next") && fabs(radio_lyric_pos())<.001);
         /* Hoerer springen im Sender weiter: der Wechsel wird erklaert, ein normales Ende nicht. */
         g.toast_frames=0;
-        S.pos+=5; station.elapsed+=5; station.sampled_at+=5000000; station.skip_yes=2; station.skip_needed=3;
+        S.pos+=5; station.elapsed+=5; station.sampled_at+=5000000; station.vote=VOTE_SKIP; station.vote_yes=2; station.vote_needed=3;
         radio_sync(&station,station.sampled_at);
-        assert(g_radio.skip_needed==3 && !g.toast_frames);
-        station.skip_yes=station.skip_needed=0; strcpy(station.title,"Skipped");
+        assert(g_radio.vote_needed==3 && !g.toast_frames);
+        station.vote=VOTE_NONE; strcpy(station.title,"Skipped");
         S.pos+=5; station.elapsed=S.lag_ms/1000.; station.sampled_at+=5000000;
         radio_sync(&station,station.sampled_at);
         assert(!strcmp(g_radio.title,"Skipped") && g.toast_frames && strstr(g.toast,KZ_TR("Der Sender hat den Titel nach einer Abstimmung gewechselt", "The station changed the track after a listener vote")));
@@ -986,9 +999,9 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         /* Gleicher Titel, andere Aufnahme: ihre Stimmen gehoeren nicht zum Lied davor und umgekehrt. */
         char before[sizeof station.id]; snprintf(before,sizeof before,"%s",station.id);
         strcpy(station.id,"first");
-        S.pos+=5; station.elapsed+=5; station.sampled_at+=5000000; station.skip_yes=2; station.skip_needed=3;
+        S.pos+=5; station.elapsed+=5; station.sampled_at+=5000000; station.vote=VOTE_SKIP; station.vote_yes=2; station.vote_needed=3;
         radio_sync(&station,station.sampled_at);
-        station.skip_yes=station.skip_needed=0; strcpy(station.id,"other");
+        station.vote=VOTE_NONE; strcpy(station.id,"other");
         S.pos+=5; station.elapsed=S.lag_ms/1000.; station.sampled_at+=5000000;
         radio_sync(&station,station.sampled_at);
         assert(g.toast_frames && strstr(g.toast,KZ_TR("Der Sender hat den Titel nach einer Abstimmung gewechselt", "The station changed the track after a listener vote")));
@@ -1039,7 +1052,26 @@ const uint32_t *juicebox_preview_home(int *width, int *height, int show_profile)
         lyric_offset[0]=49.4-lyric_now; lyric_n=1;
         g_radio = (RadioInfo){.title="10 Feet", .id="preview-live", .artist="Juice WRLD", .album="Death Race for Love",
             .next="Juice WRLD - I SWEAR", .next_title="I SWEAR", .queued=5, .listeners=5,
-            .queue={"Juice WRLD \u2014 I SWEAR","Juice WRLD \u2014 Memo","Juice WRLD, Lil Yachty \u2014 Catch Up (with Lil Yachty)","Juice WRLD \u2014 Dark Side","Yung Bans \u2014 Round (feat. Juice WRLD) [v1]"}, .status=1, .duration=194, .elapsed=49};
+            .queue={"Juice WRLD \u2014 I SWEAR","Juice WRLD \u2014 Memo","Juice WRLD, Lil Yachty \u2014 Catch Up (with Lil Yachty)","Juice WRLD \u2014 Dark Side","Yung Bans \u2014 Round (feat. Juice WRLD) [v1]"}, .status=1, .duration=194, .elapsed=49, .dj_in=2};
+        int swear=music_match_radio(g_tracks,g_archive_count,"I SWEAR","");
+        if (swear>=0) {                               /* Favorit als Naechstes: genau ein Hinweis */
+            const int own=track_liked(&g_tracks[swear]);
+            if (!own) profile_toggle_track(0,&g_tracks[swear],1);
+            assert(track_liked(&g_tracks[swear]));
+            g.toast_frames=0; fm_tick(0); assert(g.toast_frames && strstr(g.toast,"I SWEAR"));
+            g.toast_frames=0; fm_tick(0); assert(!g.toast_frames);
+            if (!own) profile_toggle_track(0,&g_tracks[swear],1);
+            fm.live=(RadioHistory){0};
+            puts("[preview] favorite up next OK");
+        }
+        strcpy(g_radio.title,"Ransom (Remix)"); assert(!fm_live_unwanted());
+        cloud_blocklist_set("{\"blocked\":[\"ransomremix\"]}"); assert(fm_live_unwanted());
+        cloud_blocklist_set("{\"blocked\":[]}"); strcpy(g_radio.title,"10 Feet");
+        if (getenv("JB_VOTE")) {                      /* 1 ueberspringen, 2 Wunsch */
+            g_radio.vote=atoi(getenv("JB_VOTE")); g_radio.vote_yes=2; g_radio.vote_no=1; g_radio.vote_needed=4; g_radio.vote_left=25;
+            g_radio.sampled_at=sceKernelGetProcessTime(); g_radio.talking=g_radio.vote==VOTE_QUEUE;
+            strcpy(g_radio.vote_track,"Juice WRLD \u2014 All Girls Are The Same (Remix)");
+        }
         for (int j=0; j<2; ++j) ui_texture_free(&g.visible_covers[j]);
         assert(bundled_texture("@radio:10 Feet", &g.visible_covers[0]));
         assert(bundled_texture("@radio:I SWEAR", &g.visible_covers[1]));

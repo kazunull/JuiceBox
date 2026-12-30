@@ -33,6 +33,6 @@ shutil.copytree(app, stage)
 (stage/'assets/licenses').mkdir()                # die PKG hat keine Dateien neben der App
 for text in ('NOTICES.txt', 'LICENSE.txt'): shutil.copy(files[text], stage/'assets/licenses'/text)
 run = [sys.executable, '-I', str(kit)]
-subprocess.run([*run, 'build', str(stage), '-o', str(pkg), '--jobs', '2'], check=True)
+subprocess.run([*run, 'build', str(stage), '-o', str(pkg), '--jobs', '6', '--level', 'fast'], check=True)
 subprocess.run([*run, 'verify', str(pkg)], check=True)
 seal(pkg)

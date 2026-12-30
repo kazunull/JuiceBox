@@ -19,6 +19,9 @@ clang -O1 -g -fsanitize=address -fno-omit-frame-pointer -D_CRT_SECURE_NO_WARNING
     tests/parse_host.c src/json_scan.c src/catalog.c src/radio.c -o $o/parse_host.exe
 $o/parse_host.exe 1500 "${2:-1}" assets/images/vault-home.json assets/images/music-index.json $o/a.jpg $o/b.jpg $o/c.png
 clang -O1 -g -fsanitize=address -D_CRT_SECURE_NO_WARNINGS -Wno-deprecated-declarations -Itests/host -Iinclude tests/dir_host.c -o $o/dir_host.exe && $o/dir_host.exe
+clang -O1 -g -fsanitize=address -fno-omit-frame-pointer -D_CRT_SECURE_NO_WARNINGS '-DKZ_VERSION="2.00"' '-DUPDATE_DIR="pkg"' -Itests/host -Iinclude \
+    -include stdio.h -include ps5.h tests/update_host.c src/update.c src/sha256.c src/json_scan.c -o $o/update_host.exe
+rm -rf $o/teil6; mkdir -p $o/teil6; (cd $o/teil6 && ../update_host.exe)
 clang -O1 -D_CRT_SECURE_NO_WARNINGS tests/mem_host.c -o build/mem_host.exe && ./build/mem_host.exe
 # Vier unabhaengige Teile nebeneinander, jeder im eigenen Ordner; die kaputten Dateien auf zwei Startwerte verteilt.
 n=${1:-1500}; seed=${2:-1}; pids=

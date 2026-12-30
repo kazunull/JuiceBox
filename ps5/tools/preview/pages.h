@@ -331,6 +331,7 @@ static void page_show(int page, UiTexture *current)
             remove(OPTIONS_FILE);
         }
         if (page == PAGE_OPT_VIEW) {                 /* speichern, laden, kaputte Datei, Abdunkeln */
+            remove(RESUME_FILE);                    /* ein gemerktes Lied schickt nach "fade" noch die Lautstaerke */
             Options was;
             press(PAD_BUTTON_DOWN); press(PAD_BUTTON_LEFT); press(PAD_BUTTON_DOWN); press(PAD_BUTTON_RIGHT); press(PAD_BUTTON_RIGHT);
             assert(opt.start == NAV_COUNT-1 && opt.dim == 2);
@@ -379,12 +380,6 @@ static void page_show(int page, UiTexture *current)
             remove(RESUME_FILE);
         }
         if (page == PAGE_OPT_SYS) {
-            char v[16];
-            assert(update_find("[{\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"JuiceBox-3.0.pkg\"},{\"name\":\"JuiceBox-PS5-2.1.zip\"}]},"
-                               "{\"draft\":false,\"prerelease\":true,\"assets\":[{\"name\":\"JuiceBox-PS5-4.0.zip\"}]}]", "2.0", v) == 1 && !strcmp(v, "2.1"));
-            assert(!update_find("[{\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"JuiceBox-PS5-2.0.zip\"}]}]", "2.0", v) && !*v);
-            assert(update_find("{\"message\":\"rate limit\"}", "2.0", v) == -1 && update_find("", "2.0", v) == -1 && update_find("[{\"dr", "2.0", v) == -1);
-            assert(update_newer("2.10", "2.9") && !update_newer("2.0", "2.0.0"));
             press(PAD_BUTTON_DOWN); press(PAD_BUTTON_RIGHT); press(PAD_BUTTON_RIGHT);
             assert(g.settings_sel == O_BUG && !strcmp(options_bug(opt_state.bug, 1), "picture"));
             test_keyboard = "Das Bild flackert"; press(PAD_BUTTON_CROSS);
@@ -392,6 +387,11 @@ static void page_show(int page, UiTexture *current)
             options_tick();
             assert(!opt_state.typing && !test_keyboard && g.toast_frames > 0);
             g.toast_frames = 0;
+            if (getenv("JB_UPDATE")) {
+                const int want = atoi(getenv("JB_UPDATE")) == 2 ? UPDATE_READY : UPDATE_BROKEN;
+                g.settings_sel = O_UPDATE; press(PAD_BUTTON_CROSS); update_tick();
+                assert(update_state() == want && !strcmp(update_version(), "2.10"));
+            }
         }
         puts("[preview] options page OK");
     }

@@ -2,7 +2,7 @@ JuiceBox for PS5 - third-party components
 =========================================
 
 JuiceBox is free software under the GNU GPL v3.0, see LICENSE.txt.
-Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.0-ps5/ps5
+Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.01-ps5/ps5
 
 - ps5-payload-sdk (ps5-payload-dev), GPL-3.0, revision dfcd88c5:
   https://github.com/ps5-payload-dev/sdk

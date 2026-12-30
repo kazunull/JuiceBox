@@ -147,10 +147,12 @@ static void draw_radio_tab(void)
     ui_rect(x+560, 109, 1, 26, fm_border);
     float sx = x+573;
     if (live_mode) {
-        char label[64];
+        char label[128];
         if (g_radio.listeners) {
             ui_circle(sx+4, 122, 3, fm_accent);
-            snprintf(label, sizeof(label), KZ_TR("Hören gerade zu: %d", "Listening now: %d"), g_radio.listeners);
+            int n = snprintf(label, sizeof(label), KZ_TR("Hören gerade zu: %d", "Listening now: %d"), g_radio.listeners);
+            if (g_radio.dj_in && !g_radio.talking && n < (int)sizeof(label))
+                snprintf(label+n, sizeof(label)-n, KZ_TR("  ·  Lieder bis zum DJ: %d", "  ·  Songs until the DJ: %d"), g_radio.dj_in);
             ui_text(label, sx+14, 114, 13, fm_dim, 326);
         } else ui_text(KZ_TR("Gemeinsamer Sender für alle", "One station for everyone"), sx, 114, 13, fm_muted, 340);
     } else for (int i = 0; i < RADIO_STATIONS-1; i++) {
@@ -196,7 +198,7 @@ static void draw_radio_tab(void)
         float tx = x+257, tw = sw-267;
         double pos = live ? radio_elapsed() : ST->pos, duration = live ? g_radio.duration : ST->dur;
         const char *title = live ? g_radio.ad ? KZ_TR("Werbepause", "Ad break") : g_radio.title : track ? track->title : "";
-        ui_text(KZ_TR("JETZT AUF SENDUNG", "NOW ON AIR"), tx, y+31, 11, fm_accent, tw);
+        ui_text(live && g_radio.talking ? KZ_TR("DER DJ SPRICHT GERADE", "THE DJ IS TALKING") : KZ_TR("JETZT AUF SENDUNG", "NOW ON AIR"), tx, y+31, 11, fm_accent, tw);
         if (live && buffering && !strcmp(ST->msg, "@failed")) {
             ui_text(KZ_TR("Der Sender ist gerade nicht erreichbar", "The station cannot be reached right now"), tx, y+58, 20, fm_text, tw);
             ui_text(KZ_TR("JuiceBox verbindet sich von selbst neu.", "JuiceBox reconnects by itself."), tx, y+90, 14, fm_dim, tw);
@@ -232,14 +234,17 @@ static void draw_radio_tab(void)
             if (duration > 0) ui_text_right(remaining, tx+bar, y+150, 10, fm_dim);
             if (!g_radio.ad || !live)
                 fm_lyric(live ? fm_lyrics_pos() : pos, tx, y+175, tw, still);
-            if (live && g_radio.skip_needed) {
-                char vote[96];
-                snprintf(vote, sizeof(vote), KZ_TR("Hörer stimmen ab, ob der Sender weiterspringt: %d von %d", "Listeners vote to skip this track: %d of %d"),
-                         g_radio.skip_yes, g_radio.skip_needed);
+            if (live && g_radio.vote) {
+                char vote[400];
+                const int left = g_radio.vote_left - (int)((now-g_radio.sampled_at)/1000000);
+                snprintf(vote, sizeof(vote), g_radio.vote == VOTE_SKIP ?
+                         KZ_TR("Lied überspringen?  Ja %d, Nein %d, nötig %d, noch %d s", "Skip this song?  Yes %d, no %d, needed %d, %d s left") :
+                         KZ_TR("Hörerwunsch:  Ja %d, Nein %d, nötig %d, noch %d s  ·  %s", "Listener request:  Yes %d, no %d, needed %d, %d s left  ·  %s"),
+                         g_radio.vote_yes, g_radio.vote_no, g_radio.vote_needed, left > 0 ? left : 0, g_radio.vote_track);
                 ui_text(vote, tx, y+197, 12, THEME_ROSE, tw);
             } else if (fm_live_unwanted())
-                ui_text(KZ_TR("Gesperrt: Remix/KI · stumm bis zum nächsten Titel",
-                              "Blocked: remix/AI · muted until the next track"), tx, y+197, 11, THEME_ROSE, tw);
+                ui_text(KZ_TR("Nach Meldungen gesperrt · stumm bis zum nächsten Titel",
+                              "Blocked after reports · muted until the next track"), tx, y+197, 11, THEME_ROSE, tw);
             else if (fm_live_muted())
                 ui_text(KZ_TR("Bei dir stumm bis zum nächsten Titel", "Muted for you until the next track"), tx, y+197, 11, THEME_ROSE, tw);
         }

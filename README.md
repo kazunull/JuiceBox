@@ -12,7 +12,7 @@
 ![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE%20%7C%20FR%20%7C%20ES%20%7C%20RU-8957e5?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-GPL--3.0-d29922?style=for-the-badge)](LICENSE)
 
-### [⬇ PS4: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.00) · [⬇ PS5: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5)
+### [⬇ PS4: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.00) · [⬇ PS5: version 2.01](https://github.com/kazunull/JuiceBox/releases/tag/v2.01-ps5)
 
 <img src="screenshots/ps5/home.jpg" alt="JuiceBox 2.0 home screen">
 
@@ -27,8 +27,8 @@ The same completely new look on both consoles. Tested on PS4 firmware 14.02 and 
 - 🧩 **999 GRID** — a block puzzle with your music
 - 🎨 **Six color themes** and an animated background
 - 🎚️ **Crossfade** between songs, plus backup and restore for favorites, playlists and level
-- 🗳️ **Radio on PS4** — listener votes with time left, songs until the DJ and a hint when one of your favorites is up next
-- 🔄 **Update check on PS4** at every start, new versions are downloaded to `/data/pkg`
+- 🗳️ **Radio** — listener votes with time left, songs until the DJ and a hint when one of your favorites is up next
+- 🔄 **Updates download themselves** after the start, to `/data/pkg` on PS4 and `/data/pkgs` on PS5 (from 2.01). You install them yourself
 - 🌍 **Five languages** — English, German, French, Spanish and Russian
 
 <table>
@@ -77,10 +77,10 @@ Versions before 2.0 can no longer use the live chat.
 
 ## Installation on PS5
 
-Requires a jailbroken PS5 with kstuff loaded. Tested on firmware 14.42 only. Get the files from the [PS5 release](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5) and use **one** of the two ways:
+Requires a jailbroken PS5 with kstuff loaded. Tested on firmware 14.42 only. Get the files from the [PS5 release](https://github.com/kazunull/JuiceBox/releases/tag/v2.01-ps5) and use **one** of the two ways:
 
-- **PKG:** install `JuiceBox-PS5-2.0.pkg` with a PS5 package installer (tested with nexHEN).
-- **Folder:** unzip `JuiceBox-PS5-2.0.zip` and copy the folder `PPSA99150` to `/data/homebrew/` on the console. Requires ShadowMountPlus.
+- **PKG:** install `JuiceBox-PS5-2.01.pkg` with a PS5 package installer (tested with nexHEN).
+- **Folder:** unzip `JuiceBox-PS5-2.01.zip` and copy the folder `PPSA99150` to `/data/homebrew/` on the console. Requires ShadowMountPlus.
 
 Do not use both at once. Before you switch from the folder to the PKG, make a backup in **Settings → Music & storage**, remove the folder from `/data/homebrew/` and delete JuiceBox from the home screen.
 

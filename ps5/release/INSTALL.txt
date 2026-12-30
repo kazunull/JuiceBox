@@ -1,4 +1,4 @@
-JuiceBox 2.0 for PS5 - Installation
+JuiceBox 2.01 for PS5 - Installation
 ===================================
 
 You need
@@ -26,5 +26,5 @@ Good to know
 - To be safe, close JuiceBox before you put the console into rest mode.
 
 Help: https://github.com/kazunull/JuiceBox
-Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.0-ps5/ps5
+Source code of this version: https://github.com/kazunull/JuiceBox/tree/v2.01-ps5/ps5
 Unofficial fan project, not affiliated with or endorsed by the artist's estate or label.
