@@ -46,7 +46,7 @@ static inline int chat_target(const char *origin, const char *url, int post)
     if (!chat_origin(origin) || strncmp(origin,url,n)) return 0;
     const char *path = url+n;
     return post ? !strcmp(path,"/register") || !strcmp(path,"/send") || !strcmp(path,"/report") ||
-                  !strcmp(path,"/songreport") || !strcmp(path,"/cup/start") || !strcmp(path,"/cup/answer") ||
+                  !strcmp(path,"/songreport") || !strcmp(path,"/bugreport") || !strcmp(path,"/cup/start") || !strcmp(path,"/cup/answer") ||
                   !strcmp(path,"/cards") || !strcmp(path,"/cards/open") || !strcmp(path,"/cards/craft") ||
                   !strcmp(path,"/cards/favorite")
                 : !strcmp(path,CHAT_READ) || !strcmp(path,"/blocked") || !strcmp(path,"/access") ||

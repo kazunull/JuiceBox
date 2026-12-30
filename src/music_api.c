@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 
+#include "download.h"
 #include "json_scan.h"
 #include "log.h"
 #include "music_api.h"
@@ -11,7 +12,8 @@ void music_file_url(const char *path, char *url, size_t size, int cover)
 {
     char query[sizeof(((ApiTrack *)0)->path) * 3];
     net_url_encode(path, query, sizeof(query));
-    snprintf(url, size, "%s%s%s", cover == MUSIC_EMBEDDED_ART ? MUSIC_COVER_URL : MUSIC_AUDIO_URL,
+    snprintf(url, size, "%s%s%s", cover == MUSIC_EMBEDDED_ART ? MUSIC_COVER_URL :
+             !cover && music_snippet_path(path) ? MUSIC_SNIPPET_URL : MUSIC_AUDIO_URL,
              query, cover ? MUSIC_COVER_SMALL : "");
 }
 
@@ -137,7 +139,10 @@ int music_match_title(const ApiTrack *tracks, int count, const char *title, int 
     int best = -1, best_rank = -1;
     for (int i = 0; i < count; i++) {
         const char *path = tracks[i].path;
-        if (!strncmp(path, "/data/music/", sizeof("/data/music/") - 1)) path += sizeof("/data/music/") - 1;
+        unsigned tag;
+        /* Download aus der App: der Katalogtitel daneben ist derselbe Song und kennt seinen Stand. */
+        if (path[0] == '/' && (download_stem(strrchr(path, '/') + 1, &tag), tag)) continue;
+        if (!strncmp(path, KZ_MUSIC_DIR "/", sizeof(KZ_MUSIC_DIR))) path += sizeof(KZ_MUSIC_DIR);
         int official = !strncmp(path, API_RELEASED_ROOT, sizeof(API_RELEASED_ROOT) - 1);
         if (music_track_path(path) && official != released) continue;
         char candidate[256];

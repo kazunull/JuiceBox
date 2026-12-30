@@ -25,11 +25,10 @@
 #include <string.h>
 #include <strings.h>
 #include <stdint.h>
+#include <math.h>
 #include <pthread.h>
 
-#include <orbis/AudioOut.h>
-#include <orbis/libkernel.h>
-#include <orbis/UserService.h>
+#include <ps5.h>
 
 #define DR_MP3_IMPLEMENTATION
 /* Kein assert(): im Shell-Modul (SceLibcInternal) gibt es __assert_fail nicht */
@@ -50,6 +49,7 @@
 int sceCustomMusicCoreBgmOutput(const void *);
 #endif
 
+
 #if defined(DRMP3_VERSION_MINOR) && (DRMP3_VERSION_MAJOR > 0 || DRMP3_VERSION_MINOR >= 7)
 #  define FRAME_RATE(info) ((info).sample_rate)
 #else
@@ -58,7 +58,13 @@ int sceCustomMusicCoreBgmOutput(const void *);
 
 #define OUT_RATE        48000
 #define OUT_FRAMES      256                 /* Granularitaet von sceAudioOutOutput */
-#define FIFO_FRAMES     16384
+#ifdef KZ_BGM_MODULE
+#define FIFO_FRAMES     (1 << 14)           /* Companion: wie bis 1.04, ohne weichen Uebergang */
+#else
+#define FIFO_FRAMES     (1 << 19)           /* 10,9 s: haelt fuer den weichen Uebergang Ton zurueck */
+#endif
+#define FADE_MAX        8                   /* Sekunden */
+#define FADE_RESERVE    (64 * 1024)         /* unter so viel Netzpuffer wird der zurueckgehaltene Ton gespielt */
 #define IN_BUF_SIZE     (64 * 1024)
 #define MP3_MIN_FILL    (16 * 1024)
 #define FEED_CHUNK      512                 /* Eingabe-Frames pro Resampler-Durchlauf */
@@ -78,8 +84,6 @@ static int       s_port = -1;
 static int       s_alt_user = -1;   /* zweiter Versuch mit diesem Benutzer */
 static int       s_user;
 static int       s_reopened;
-static int       s_focus_check;
-static int       s_in_xmb;
 
 static int    s_cmd = CMD_NONE;
 /* Keep the queue path intact for engine reloads during and after a quiz. */
@@ -89,6 +93,7 @@ static unsigned s_limit;     /* audio thread only */
 static double s_cmd_seek = 0.0;
 static int    s_quit = 0;
 static int    s_finished = 0;
+static int    s_fade, s_keep_next, s_cmd_keep;     /* Sekunden; der naechste Titel blendet ueber */
 static int    s_failed = 0;
 static int    s_buffering = 0;
 static int s_lag_ms;
@@ -157,8 +162,11 @@ static int       s_in_n = 0;
 static drmp3dec  s_dec;
 static int16_t   s_pcm[DRMP3_MAX_SAMPLES_PER_FRAME];
 static int16_t   s_conv[FEED_CHUNK * 2];
-static int16_t   s_fifo[FIFO_FRAMES * 2];
-static int       s_fifo_n = 0;
+static int16_t   s_rings[2][FIFO_FRAMES * 2];
+static int16_t  *s_fifo = s_rings[0];
+static int       s_fifo_head, s_fifo_n;     /* head immer ein Vielfaches von OUT_FRAMES */
+static int       s_pace, s_seen;            /* Aufbau des Vorrats: ein Block Ton je zwei Bloecke Eingang */
+static int       s_fadable, s_told, s_carry;
 static int16_t   s_block[OUT_FRAMES * 2];
 static Resampler s_rs;
 static uint64_t  s_frames_out = 0;
@@ -442,13 +450,22 @@ static void rs_reset(Resampler *rs, int rate)
     rs->step = (double)rate / (double)OUT_RATE;
 }
 
+static void fifo_clear(void) { s_fifo_head = s_fifo_n = s_pace = s_seen = 0; }
+
 static inline void fifo_put(int16_t l, int16_t r)
 {
     if (s_fifo_n < FIFO_FRAMES) {
-        s_fifo[s_fifo_n * 2]     = l;
-        s_fifo[s_fifo_n * 2 + 1] = r;
+        int at = (s_fifo_head + s_fifo_n) & (FIFO_FRAMES - 1);
+        s_fifo[at * 2]     = l;
+        s_fifo[at * 2 + 1] = r;
         s_fifo_n++;
     }
+}
+
+static void fifo_skip(void)
+{
+    s_fifo_head = (s_fifo_head + OUT_FRAMES) & (FIFO_FRAMES - 1);
+    s_fifo_n -= OUT_FRAMES;
 }
 
 /* Linearer Resampler. in: interleaved S16 mit ch Kanaelen (1 oder mehr; nur L/R werden genutzt). */
@@ -488,55 +505,111 @@ static int valid_user(int id)
     return id == 0xFF || (id > 0 && id < 0x10000);
 }
 
-/*
- * Audio-Port oeffnen. Erkenntnis aus den echten XMB-Logs:
- *   - BGM-Port (type=1) laesst sich zwar oeffnen, bleibt aber stumm
- *     (sceAudioOutGetPortState -> output=0), weil die System-Shell den echten
- *     BGM-Mix besitzt.
- *   - Main-Port (type=0) ist tatsaechlich hoerbar (output != 0, im Log 0x83).
- * Darum zuerst Main mit System-User (0xFF), dann der angemeldete Benutzer,
- * BGM nur als letzter Ausweg. Jeder Versuch wird mit Fehlercode protokolliert.
- * PortIndex ist immer 0 (fuer Main 0..7 moeglich, 0 ist frei; fuer BGM Pflicht).
- */
+/* Main-Port zuerst (hoerbar), der BGM-Port der App bleibt stumm und ist nur der letzte Ausweg. */
 static int open_music_port(void)
 {
 #ifdef KZ_CUSTOM_CORE
-    /* BGM-Port kommt von sceCustomMusicCoreBgmOpen (bgm_main.c), nicht sceAudioOut. */
-    return 0;
+    return 0;                                   /* den Port hat bgm_main.c mit sceCustomMusicCoreBgmOpen geoeffnet */
 #else
-    struct { int user; int type; const char *name; } cand[] = {
-        { s_user,     ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, "MAIN/System" },
-        { s_alt_user, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, "MAIN/User"   },
-        { s_user,     1,                              "BGM/System"  },
-    };
-    for (int i = 0; i < (int)(sizeof(cand) / sizeof(cand[0])); i++) {
-        if (!valid_user(cand[i].user)) continue;
-        if (i == 1 && cand[1].user == cand[0].user) continue; /* nicht doppelt */
-        int port = sceAudioOutOpen(cand[i].user, (enum OrbisAudioOutPort)cand[i].type, 0,
-                                   OUT_FRAMES, OUT_RATE, ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
-        if (port < 0) {
-            kz_log("[audio] %s (user=0x%X type=%d index=0) fehlgeschlagen rc=0x%08X",
-                   cand[i].name, cand[i].user, cand[i].type, (unsigned)port);
-            continue;
-        }
-        OrbisAudioOutPostState ps = {0};
-        int sr = sceAudioOutGetPortState(port, &ps);
-        kz_log("[audio] %s offen: port=%d state_rc=0x%08X output=0x%X (0 = stumm)",
-               cand[i].name, port, (unsigned)sr, ps.output);
-        return port;
+    const struct { int user, type; } way[] = { {s_user, AUDIO_PORT_MAIN}, {s_alt_user, AUDIO_PORT_MAIN}, {s_user, 1} };
+    for (int i = 0; i < 3; i++) {
+        if (!valid_user(way[i].user) || (i == 1 && s_alt_user == s_user)) continue;
+        int port = sceAudioOutOpen(way[i].user, way[i].type, 0, OUT_FRAMES, OUT_RATE, AUDIO_FORMAT_S16_STEREO);
+        kz_log("[audio] open user=0x%X type=%d port=0x%08X", (unsigned)way[i].user, way[i].type, (unsigned)port);
+        if (port >= 0) return port;
     }
-    kz_log("[audio] kein Audio-Port verfuegbar");
     return -1;
 #endif
 }
 
+static int port_output(const int16_t *block)
+{
+#ifdef KZ_CUSTOM_CORE
+    return sceCustomMusicCoreBgmOutput(block);
+#else
+    return s_port >= 0 ? sceAudioOutOutput(s_port, block) : -1;
+#endif
+}
+
+/* ---- Weicher Uebergang ----
+ * Am Ende eines Titels liegt noch bis zu s_fade Sekunden Ton im Ring. Waehrend der naechste Titel
+ * verbindet, spielt ein eigener Thread ihn weiter. Mit dem ersten Block des neuen Titels endet der
+ * Thread, und output_block mischt den Rest darunter. Es gibt also immer nur einen, der ausgibt. */
+static struct {
+    int16_t *ring;
+    int head, n, len;           /* len: Laenge der Mischung, ab dem ersten neuen Block */
+    int running, halt;          /* halt: unter g_player.lock */
+    pthread_t tid;
+} s_tail;
+
+static void *tail_thread(void *arg)
+{
+    static int16_t block[OUT_FRAMES * 2];
+    (void)arg;
+    while (s_tail.n >= OUT_FRAMES) {
+        pthread_mutex_lock(&g_player.lock);
+        while (g_player.state == PLAYER_PAUSED && !s_tail.halt && s_cmd == CMD_NONE && !s_quit)
+            pthread_cond_wait(&g_player.resume, &g_player.lock);
+        int end = s_tail.halt || s_cmd != CMD_NONE || s_quit, vol = g_player.volume;
+        pthread_mutex_unlock(&g_player.lock);
+        if (end) break;
+        const int16_t *src = &s_tail.ring[s_tail.head * 2];
+        for (int i = 0; i < OUT_FRAMES * 2; i++) block[i] = (int16_t)(((int32_t)src[i] * vol) >> 15);
+        s_tail.head = (s_tail.head + OUT_FRAMES) & (FIFO_FRAMES - 1);
+        s_tail.n -= OUT_FRAMES;
+        if (port_output(block) < 0) s_tail.n = 0;     /* neu oeffnen macht output_block */
+    }
+    return NULL;
+}
+
+/* Uebernimmt den Rest des alten Titels. Der neue schreibt in den anderen Ring. */
+static void tail_begin(void)
+{
+    s_tail.ring = s_fifo;
+    s_tail.head = s_fifo_head;
+    s_tail.n = s_fifo_n;
+    s_tail.len = s_tail.halt = 0;
+    s_fifo = s_fifo == s_rings[0] ? s_rings[1] : s_rings[0];
+    fifo_clear();
+    s_tail.running = kz_thread_start(&s_tail.tid, tail_thread, NULL, KZ_THREAD_STACK, 0) == 0;
+}
+
+static void tail_join(int cut)
+{
+    if (!s_tail.running) return;
+    if (cut) {
+        pthread_mutex_lock(&g_player.lock);
+        s_tail.halt = 1;
+        pthread_cond_broadcast(&g_player.resume);
+        pthread_mutex_unlock(&g_player.lock);
+    }
+    pthread_join(s_tail.tid, NULL);
+    s_tail.running = 0;
+}
+
+/* Gleiche Lautheit ueber die ganze Mischung: Sinus hinein, Kosinus hinaus. */
+static const int16_t *tail_mix(const int16_t *src)
+{
+    static int16_t mix[OUT_FRAMES * 2];
+    if (s_tail.running) { tail_join(1); s_tail.len = s_tail.n; }
+    if (s_tail.n < OUT_FRAMES || !s_tail.len) return src;
+    const float from = 1.5707963f * (1 - (float)s_tail.n / s_tail.len), to = from + 1.5707963f * OUT_FRAMES / s_tail.len;
+    const float in = sinf(from), out = cosf(from), din = (sinf(to) - in) / OUT_FRAMES, dout = (cosf(to) - out) / OUT_FRAMES;
+    const int16_t *old = &s_tail.ring[s_tail.head * 2];
+    for (int i = 0; i < OUT_FRAMES * 2; i++) {
+        float v = src[i] * (in + din * (i / 2)) + old[i] * (out + dout * (i / 2));
+        mix[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+    s_tail.head = (s_tail.head + OUT_FRAMES) & (FIFO_FRAMES - 1);
+    s_tail.n -= OUT_FRAMES;
+    return mix;
+}
+
 static int output_block(const int16_t *src)
 {
+    src = tail_mix(src);
     pthread_mutex_lock(&g_player.lock);
     int vol = ad_mute_until && sceKernelGetProcessTime() < ad_mute_until ? 0 : g_player.volume;
-    int focus = s_focus_check;
-    int in_xmb = s_in_xmb;
-    s_focus_check = 0;
     pthread_mutex_unlock(&g_player.lock);
 
     if (vol >= 32768) {
@@ -546,18 +619,13 @@ static int output_block(const int16_t *src)
             s_block[i] = (int16_t)(((int32_t)src[i] * vol) >> 15);
     }
     unsigned valid = clip_trim(s_block, OUT_FRAMES, s_frames_out, s_limit);
+    int rc = port_output(s_block);
+    if (rc < 0) {
+        JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc);
 #ifdef KZ_CUSTOM_CORE
-    int rc = sceCustomMusicCoreBgmOutput(s_block);
-    if (rc < 0) {
-        JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc);
-        kz_log("[audio] BgmOutput failed rc=0x%08X accepted_frames=%llu",
-               (unsigned)rc, (unsigned long long)s_frames_out);
+        kz_log("[audio] BgmOutput failed rc=0x%08X accepted_frames=%llu", (unsigned)rc, (unsigned long long)s_frames_out);
         return R_AUDIO_ERROR;
-    }
 #else
-    int rc = s_port >= 0 ? sceAudioOutOutput(s_port, s_block) : -1;
-    if (rc < 0) {
-        JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc);
         kz_log("[audio] output failed port=%d rc=0x%08X accepted_frames=%llu",
                s_port, (unsigned)rc, (unsigned long long)s_frames_out);
         if (s_reopened || cmd_pending()) return R_AUDIO_ERROR;
@@ -573,25 +641,8 @@ static int output_block(const int16_t *src)
         if(rc<0){ JB_ADD(JB_AUDIO_FAIL,1); JB_SET(JB_OUTPUT_RC,rc); }
         kz_log("[audio] retry same block port=%d rc=0x%08X", port, (unsigned)rc);
         if (rc < 0) return R_AUDIO_ERROR;
-    }
 #endif
-
-    /* Nur Diagnose: Routing-Status am ersten Block und alle 10 s protokollieren.
-     * KEIN Schliessen/Neu-Oeffnen mehr - genau das erzeugte PORT_FULL (0x80260005)
-     * und Aussetzer. Ist output=0 (stumm), hilft ein Portwechsel ohnehin nicht;
-     * dann besitzt die System-Shell den Mix und es ist ein Routing-Thema, kein Slot. */
-#ifndef KZ_CUSTOM_CORE
-    if (focus || !s_frames_out || s_frames_out / (OUT_RATE * 10) !=
-                         (s_frames_out + OUT_FRAMES) / (OUT_RATE * 10)) {
-        OrbisAudioOutPostState route = {0};
-        int sr = sceAudioOutGetPortState(s_port, &route);
-        JB_ADD(JB_ROUTE_COUNT,1); JB_SET(JB_PORT_RC,sr); JB_SET(JB_ROUTE,route.output);
-        kz_log("[audio] port=%d sec=%.1f state_rc=0x%08X output=0x%X vol=%d",
-               s_port, s_start_sec + (double)s_frames_out / OUT_RATE, (unsigned)sr,
-               route.output, route.volume);
-    }
-#endif
-    (void)in_xmb;
+    } else s_reopened = 0;                      /* jede neue Unterbrechung darf den Port wieder oeffnen */
 
     JB_ADD(JB_FRAMES,valid);
     s_frames_out += valid;
@@ -602,23 +653,30 @@ static int output_block(const int16_t *src)
     return s_limit && s_frames_out >= s_limit ? R_CLIP_END : R_END;
 }
 
-/* Spielt alle vollen 256er-Bloecke. 1 = unterbrochen. */
+/* So viele Frames bleiben fuer den Uebergang liegen. Stockt das Netz, wird der Vorrat gespielt. */
+static int fade_frames(void)
+{
+    if (!s_fadable) return 0;
+    pthread_mutex_lock(&g_player.lock);
+    int low = livebuf.running && !livebuf.done && livebuf.used < FADE_RESERVE;
+    int frames = low ? 0 : s_fade * OUT_RATE;
+    pthread_mutex_unlock(&g_player.lock);
+    return frames;
+}
+
+/* Spielt alle vollen 256er-Bloecke bis auf den Vorrat. 1 = unterbrochen. */
 static int drain(void)
 {
-    int head = 0;
-    while (s_fifo_n - head >= OUT_FRAMES) {
-        if (ctl_check()) {
-            s_fifo_n = 0;
-            return 1;
-        }
-        int rc = output_block(&s_fifo[head * 2]);
-        if (rc) { s_fifo_n = 0; return rc; }
-        head += OUT_FRAMES;
+    s_pace += s_fifo_n - s_seen;
+    while (s_fifo_n >= OUT_FRAMES) {
+        if (s_fifo_n - OUT_FRAMES >= fade_frames()) s_pace = 0;
+        else if (s_pace < 2 * OUT_FRAMES) break;
+        else s_pace -= 2 * OUT_FRAMES;
+        int rc = ctl_check() ? 1 : output_block(&s_fifo[s_fifo_head * 2]);
+        if (rc) { fifo_clear(); return rc; }
+        fifo_skip();
     }
-    if (head > 0) {
-        s_fifo_n -= head;
-        memmove(s_fifo, &s_fifo[head * 2], (size_t)s_fifo_n * 2 * sizeof(int16_t));
-    }
+    s_seen = s_fifo_n;
     return 0;
 }
 
@@ -626,19 +684,33 @@ static int drain(void)
 static int flush_tail(void)
 {
     if (s_fifo_n > 0 && !cmd_pending()) {
-        while (s_fifo_n < OUT_FRAMES) fifo_put(0, 0);
-        int rc = drain();
-        if (rc && rc != R_CLIP_END) return rc;
+        while (s_fifo_n % OUT_FRAMES) fifo_put(0, 0);
+        if (s_fadable && s_fifo_n > OUT_RATE / 2) {     /* der naechste Titel darf schon kommen */
+            pthread_mutex_lock(&g_player.lock);
+            if (s_cmd == CMD_NONE) s_finished = s_told = 1;
+            pthread_mutex_unlock(&g_player.lock);
+        }
+        while (s_fifo_n >= OUT_FRAMES) {
+            if (ctl_check()) {
+                pthread_mutex_lock(&g_player.lock);
+                s_carry = s_told && s_cmd == CMD_PLAY && s_cmd_keep && !s_quit;
+                pthread_mutex_unlock(&g_player.lock);
+                return R_INTERRUPT;
+            }
+            int rc = output_block(&s_fifo[s_fifo_head * 2]);
+            if (rc == R_CLIP_END) break;
+            if (rc) return rc;
+            fifo_skip();
+        }
     }
-    s_fifo_n = 0;
-    int rc;
-#ifdef KZ_CUSTOM_CORE
-    rc = sceCustomMusicCoreBgmOutput(NULL);
-#else
-    rc = sceAudioOutOutput(s_port, NULL);
-#endif
-    if (rc < 0) kz_log("[audio] drain failed port=%d rc=0x%08X", s_port, (unsigned)rc);
+    fifo_clear();
+#ifdef KZ_CUSTOM_CORE                           /* der BGM-Port will geleert werden, der eigene laeuft ohne Luecke weiter */
+    int rc = port_output(NULL);
+    if (rc < 0) kz_log("[audio] drain failed rc=0x%08X", (unsigned)rc);
     return rc < 0 ? R_AUDIO_ERROR : R_END;
+#else
+    return R_END;
+#endif
 }
 
 static int feed(const int16_t *pcm, int frames, int ch)
@@ -962,11 +1034,13 @@ static int stream_track(const char *path, double start_sec)
 
     memset(&src, 0, sizeof(src));
     src.live = !strcmp(path, RADIO_STREAM_URL);
-    src.online = music_track_path(path);
+    src.online = music_track_path(path) || music_snippet_path(path);
     if (!src.live && !src.online && strncmp(path, KZ_MUSIC_DIR "/", sizeof(KZ_MUSIC_DIR))) return R_ERROR;
     if (src.live) start_sec = 0.0;
     snprintf(src.url, sizeof(src.url), "%s", path);
-    s_fifo_n = 0;
+    fifo_clear();
+    s_told = s_carry = 0;
+    s_fadable = 0;
     s_frames_out = 0;
     s_reopened = 0;
     s_start_sec = 0.0;
@@ -1022,6 +1096,7 @@ static int stream_track(const char *path, double start_sec)
         JB_SET(JB_BUFFER,0);
         livebuf.running = kz_thread_start(&livebuf.tid, live_reader, &src, KZ_THREAD_STACK, 0) == 0;
     }
+    s_fadable = !src.live && !s_limit && (livebuf.running || !src.online) && !music_snippet_path(path);
     result = (s_ti.format == FMT_WAV) ? decode_wav(&src) : decode_mp3(&src);
     stop_live_reader();
     if (result == R_END && src.online && !s_frames_out && !s_fifo_n) result = R_ERROR;
@@ -1029,8 +1104,7 @@ static int stream_track(const char *path, double start_sec)
 
     if (result == R_END || result == R_CLIP_END)
         result = flush_tail();
-    else
-        s_fifo_n = 0;
+    if (!s_carry) fifo_clear();
     set_buffering(0);
     return result;
 
@@ -1070,14 +1144,17 @@ static void *audio_thread(void *arg)
         snprintf(path, sizeof(path), "%s", source);
         pthread_mutex_unlock(&g_player.lock);
 
+        if (s_carry) tail_begin();
         int r = stream_track(path, start);
+        tail_join(r != R_ERROR);                /* der naechste Titel fehlt: den alten zu Ende spielen */
+        s_tail.n = 0;
 
         pthread_mutex_lock(&g_player.lock);
         if (s_cmd == CMD_NONE && !s_quit) {
             if (r == R_END) {
                 g_player.state = PLAYER_STOPPED;
                 g_player.position_sec = s_limit ? (double)s_frames_out / OUT_RATE : g_player.duration_sec;
-                s_finished = 1;
+                if (!s_told) s_finished = 1;
             } else if (r == R_AUDIO_ERROR) {
                 g_player.state = PLAYER_STOPPED;
                 set_status_locked("@noaudio");
@@ -1133,6 +1210,20 @@ void player_init(int user_id)
     kz_log("[player] Audio-Port %d, Thread %s", s_port, s_thread_started ? "laeuft" : "FEHLT");
 }
 
+void player_set_fade(int seconds)
+{
+    pthread_mutex_lock(&g_player.lock);
+    s_fade = seconds < 0 ? 0 : seconds > FADE_MAX ? FADE_MAX : seconds;
+    pthread_mutex_unlock(&g_player.lock);
+}
+
+void player_keep_tail(void)
+{
+    pthread_mutex_lock(&g_player.lock);
+    s_keep_next = 1;
+    pthread_mutex_unlock(&g_player.lock);
+}
+
 void player_play(const char *path)
 {
     player_play_clip(path, 0);
@@ -1154,6 +1245,8 @@ void player_play_clip(const char *path, unsigned seconds)
     ad_mute_until = 0;
     s_cmd_limit = seconds * OUT_RATE;
     s_cmd = CMD_PLAY;
+    s_cmd_keep = s_keep_next && !seconds;
+    s_keep_next = 0;
     s_finished = 0;
     s_failed = 0;
     s_lag_ms = 0;
@@ -1193,6 +1286,7 @@ void player_stop(void)
         s_cmd_limit = 0;
     }
     s_cmd = CMD_STOP;
+    s_keep_next = 0;
     s_finished = 0;
     s_failed = 0;
     interrupt_locked();
@@ -1208,6 +1302,7 @@ void player_seek(double seconds)
         if (dur > 1.0 && seconds > dur - 1.0) seconds = dur - 1.0;
         s_cmd = CMD_SEEK;
         s_cmd_seek = seconds;
+        s_finished = 0;                             /* schon angekuendigtes Ende gilt nicht mehr */
         g_player.position_sec = seconds; /* sofortiges UI-Feedback */
         interrupt_locked();
     }
@@ -1291,14 +1386,6 @@ int player_get_port(void)
     int port = s_port;
     pthread_mutex_unlock(&g_player.lock);
     return port;
-}
-
-void player_check_route(int background)
-{
-    pthread_mutex_lock(&g_player.lock);
-    s_focus_check = background ? 2 : 1;
-    s_in_xmb = background;
-    pthread_mutex_unlock(&g_player.lock);
 }
 
 int player_take_failed(void)

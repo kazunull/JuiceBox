@@ -3,7 +3,7 @@
 
 int extras_selection(void);
 #include "api.h"
-enum { EXTRA_NONE, EXTRA_QUIZ, EXTRA_LEVEL, EXTRA_SPACE, EXTRA_PARTY, EXTRA_CHAT, EXTRA_CUP, EXTRA_CARDS, EXTRA_PACKS, EXTRA_COUNT };
+enum { EXTRA_NONE, EXTRA_QUIZ, EXTRA_LEVEL, EXTRA_SPACE, EXTRA_PARTY, EXTRA_CHAT, EXTRA_CUP, EXTRA_CARDS, EXTRA_PACKS, EXTRA_GRID, EXTRA_COUNT };
 void extras_move(int dx, int dy);
 int universe_paths(const char **paths, int capacity, UiTexture *covers);
 void extras_select(int index);

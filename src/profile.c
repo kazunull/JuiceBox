@@ -9,6 +9,8 @@
 #include <windows.h>
 #include <direct.h>
 #define mkdir(path, mode) _mkdir(path)
+#else
+#include <unistd.h>
 #endif
 
 static char file_path[320];
@@ -42,6 +44,9 @@ static int save(void)
              fwrite(names, sizeof(names[0]), users, f) == users &&
              fwrite(lists, sizeof(lists[0]), list_count, f) == list_count &&
              fwrite(tracks, sizeof(tracks[0]), track_count, f) == track_count;
+#ifndef _WIN32
+    if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;               /* erst auf die Platte, dann austauschen */
+#endif
     if (fclose(f) != 0) ok = 0;
 #ifdef _WIN32
     /* PC-Vorschau: Virenscanner halten die neue Datei manchmal kurz fest. */
@@ -72,7 +77,9 @@ int profile_load(const char *file)
     strcpy(file_path, file);
     FILE *f = fopen(file_path, "rb");
     if (!f) {
-        /* Noch keine Datei: neu anlegen. errno ist auf der PS4 nicht verlaesslich. */
+        struct stat there;
+        if (!stat(file_path, &there)) return unreadable("cannot open");          /* da, aber gerade nicht lesbar: nie ueberschreiben */
+        /* Noch keine Datei: neu anlegen. errno ist hier nicht verlaesslich. */
         kz_log("[profile] no profile file yet: %s errno=%d", file_path, errno);
         return writable = 1;
     }
@@ -104,6 +111,7 @@ int profile_load(const char *file)
     return writable = 1;
 }
 
+const char *profile_file(void) { return file_path; }
 unsigned profile_active(void) { return active; }
 unsigned profile_count(void) { return users; }
 const char *profile_name(unsigned id) { return id && id <= users ? names[id - 1] : ""; }

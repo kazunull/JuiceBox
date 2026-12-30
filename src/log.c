@@ -6,6 +6,11 @@
 #include <string.h>
 
 #include "log.h"
+#ifndef KZ_BGM_MODULE
+#include <ps5.h>
+#include "engine.h"
+#include "download.h"
+#endif
 
 static FILE *s_log = NULL;
 static pthread_mutex_t s_log_lock;
@@ -45,6 +50,37 @@ void kz_log_init(void)
         kz_log("[log] %s unavailable, fallback %s", KZ_LOG_FILE, s_log ? "open" : "failed");
     }
 }
+
+#ifndef KZ_BGM_MODULE
+int storage_init(void)
+{
+    static const char *const dirs[] = { JB_DATA_DIR, JB_DATA_DIR "/cache", KZ_DIR_DEFAULT, KZ_MUSIC_DIR };
+    int all = 1;
+    for (unsigned i = 0; i < sizeof(dirs) / sizeof(*dirs); i++) {
+        char probe[128];
+        mkdir(dirs[i], 0777);
+        snprintf(probe, sizeof(probe), "%s/.write-probe", dirs[i]);
+        FILE *f = fopen(probe, "wb");
+        int ok = f && fputc('1', f) != EOF;
+        if (f && fclose(f)) ok = 0;
+        if (f) remove(probe);
+        kz_log("[storage] %s %s", dirs[i], ok ? "beschreibbar" : "NICHT beschreibbar");
+        all &= ok;
+    }
+    return all;
+}
+
+void app_quit(void)
+{
+    static int leaving;
+    if (__sync_lock_test_and_set(&leaving, 1)) for (;;) sceKernelUsleep(1000000);
+    /* Nicht auf Netz- oder Audio-Threads warten: Das kann haengen. Das System raeumt beim Prozessende auf. */
+    int rc = sceSystemServiceLoadExec("exit", NULL);
+    kz_log("[main] Ende rc=0x%08X", (unsigned)rc);
+    for (;;) sceKernelUsleep(1000000);
+}
+
+#endif
 
 void kz_log_close(void)
 {

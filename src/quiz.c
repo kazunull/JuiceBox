@@ -1,8 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <orbis/Pad.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "quiz.h"
 #include "remote.h"
 #include "music_api.h"
@@ -15,7 +14,7 @@
 #ifdef KZ_PREVIEW
 #define SCORE_FILE "build/preview/quiz_run.txt"
 #else
-#define SCORE_FILE "/data/juicebox/quiz_run.txt"
+#define SCORE_FILE JB_DATA_DIR "/quiz_run.txt"
 #endif
 
 enum { OFF, EMPTY, ASK, CHECKING, REVEAL, RESULT };
@@ -223,12 +222,12 @@ void quiz_leave(void)
 
 void quiz_input(uint32_t pressed, uint32_t repeat)
 {
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    if (pressed & PAD_BUTTON_CIRCLE) {
         if (!game.cup && game.phase == REVEAL && !game.lives) finish();   /* letztes Leben weg: Lauf ist beendet */
         else quiz_leave();
         return;
     }
-    int cross = pressed & ORBIS_PAD_BUTTON_CROSS;
+    int cross = pressed & PAD_BUTTON_CROSS;
     if (game.phase == REVEAL && cross) {
         if (game.cup) {
             if (++game.round == QUIZ_ROUNDS) quiz_leave(); else ask(QUIZ_NEXT);
@@ -238,9 +237,9 @@ void quiz_input(uint32_t pressed, uint32_t repeat)
     }
     if (game.phase == CHECKING && cross && game.unsent) { ask(game.asked); return; }
     if (game.phase != ASK) return;
-    if (repeat & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT)) game.pick ^= 1;
-    if (repeat & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) game.pick ^= 2;
-    if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+    if (repeat & (PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) game.pick ^= 1;
+    if (repeat & (PAD_BUTTON_UP | PAD_BUTTON_DOWN)) game.pick ^= 2;
+    if (pressed & PAD_BUTTON_SQUARE) {
         if (game.cup && game.seconds == 1) ask(QUIZ_LISTEN);
         else play(3);
         return;

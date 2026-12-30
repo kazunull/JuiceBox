@@ -2,7 +2,7 @@
 #define JUICEBOX_TEXT_INPUT_H
 #include <stddef.h>
 
-void text_input_init(int user);
+int text_input_init(int user);        /* immer 0: das Modul laedt erst beim Oeffnen */
 int text_input_active(void);
 int text_input_open(const char *initial);
 /* 1 accepted, 0 running, -1 cancelled. Only the owner polls. */

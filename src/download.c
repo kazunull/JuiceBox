@@ -74,7 +74,8 @@ static int scan_entry(const char *dir, const DirectoryHeader *entry, const char 
     ApiTrack *t = &list->files[list->count++];
     memset(t, 0, sizeof(*t));
     memcpy(t->path, path, (size_t)length + 1);
-    snprintf(t->title, sizeof(t->title), "%.*s", (int)(ext - name), name);
+    unsigned tag;
+    snprintf(t->title, sizeof(t->title), "%.*s", (int)download_stem(name, &tag), name);
     const char *parent = strrchr(dir, '/');
     if (strcmp(dir, s_dir)) snprintf(t->era, sizeof(t->era), "%s", parent ? parent + 1 : dir);
     return 0;

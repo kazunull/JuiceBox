@@ -6,7 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "lyrics.h"
 #include "i18n.h"
 #include "json_scan.h"

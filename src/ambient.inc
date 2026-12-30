@@ -7,26 +7,26 @@
 
 static int32_t (*s_grid)[3];            /* 8.16 Festkomma je Kanal */
 static uint32_t *s_next;
-static int s_ambient_stars, s_stars_shown = -1, s_row = -1, s_grid_still;
+static unsigned s_bg_serial = 1;        /* zaehlt mit jedem neuen Hintergrundbild */
+static int s_ambient_stars, s_stars_shown = -1, s_row = -1, s_grid_still, s_design;
 static uint64_t s_pass_at;
 
 static void ambient_grid(int still)
 {
+    uint32_t lobe[AMB_LOBES];
+    for (int n = 0; n < AMB_LOBES; n++) lobe[n] = theme_surface(ambient_lobes[n].rgb);
+    const uint32_t base = theme_surface(AMB_BASE), lift = theme_surface(AMB_LIFT_RGB);
     float t = still ? 0 : (float)((sceKernelGetProcessTime() % 3600000000ULL) / 1000000.0);
     float drift = sinf(t * 6.2831853f * AMB_DRIFT_HZ) * AMB_DRIFT * SCREEN_W;
     for (int j = 0; j < AMB_GH; j++) {
         float py = j * 8.f;
         for (int i = 0; i < AMB_GW; i++) {
             float px = i * 8.f;
-            float c[3] = {AMB_BASE_R, AMB_BASE_G, AMB_BASE_B};
+            float c[3] = {base >> 16, (base >> 8) & 255, base & 255};
             float u = px / SCREEN_W * 2 - 1, v = py / SCREEN_H * 2 - 1;
             float mid = smooth01(1 - sqrtf(u*u + v*v));
             for (int k = 0; k < 3; k++)
-                c[k] += (((AMB_LIFT_RGB >> (16 - 8*k)) & 255) - c[k]) * AMB_LIFT * mid;
-            /* unten links leiser: Seitenleiste und Hinweiszeile bleiben fast schwarz */
-            float corner = smooth01((AMB_CORNER_X + .15f - px / SCREEN_W) / .15f) *
-                           smooth01((py / SCREEN_H - (AMB_CORNER_Y - .20f)) / .20f);
-            float keep = 1 - (1 - AMB_CORNER_KEEP) * corner;
+                c[k] += (((lift >> (16 - 8*k)) & 255) - c[k]) * AMB_LIFT * mid;
             for (int n = 0; n < AMB_LOBES; n++) {
                 const AmbientLobe *l = &ambient_lobes[n];
                 float dx = px - (l->x * SCREEN_W + (l->layer ? -drift : drift));
@@ -34,7 +34,7 @@ static void ambient_grid(int still)
                 float fall = smooth01(1 - sqrtf(dx*dx + dy*dy) / (l->radius * SCREEN_W));
                 if (fall <= 0) continue;
                 for (int k = 0; k < 3; k++)
-                    c[k] += (((l->rgb >> (16 - 8*k)) & 255) - c[k]) * l->power * fall * keep;
+                    c[k] += (((lobe[n] >> (16 - 8*k)) & 255) - c[k]) * l->power * fall;
             }
             float shade = 1 - AMB_VIGNETTE * smooth01((sqrtf(u*u + v*v) - .55f) / .85f);
             for (int k = 0; k < 3; k++)
@@ -110,10 +110,23 @@ static int load_background(void)
     return 0;
 }
 
+static void under_wait(void);
+
 /* Einmal je Hauptschleife. 1 = neues Hintergrundbild liegt bereit. */
 int ui_ambient_step(int still)
 {
     if (!s_bg || !s_next || !s_grid) return 0;
+    if (s_design != theme_get()) {      /* neues Design: ganzes Bild auf einmal */
+        s_design = theme_get();
+        under_wait();
+        ambient_grid(still);
+        ambient_rows(s_bg, 0, SCREEN_H);
+        if (s_ambient_stars) ambient_stars(s_bg);
+        s_bg_serial++;
+        s_row = -1;
+        s_pass_at = sceKernelGetProcessTime();
+        return 1;
+    }
     if (s_row < 0) {
         uint64_t now = sceKernelGetProcessTime();
         int stars_changed = s_stars_shown != s_ambient_stars;
@@ -128,7 +141,9 @@ int ui_ambient_step(int still)
     if (s_row < SCREEN_H) return 0;
     if (s_ambient_stars) ambient_stars(s_next);
     s_stars_shown = s_ambient_stars;
+    under_wait();
     memcpy(s_bg, s_next, FB_SIZE);
+    s_bg_serial++;
     s_row = -1;
     return 1;
 }

@@ -5,6 +5,9 @@ from PIL import Image
 sys.path.insert(0, "server")
 import chat_server
 
+import subprocess
+subprocess.run([sys.executable, "tools/i18n_check.py"], check=True)
+
 OLD = [o for o, n in chat_server.ALIASES]
 man = [e["code"] for e in json.loads(Path("assets/emojis/manifest.json").read_text(encoding="utf-8"))["emojis"]]
 app = re.findall(r'\{"(:[a-z]+:)",\d+\}', Path("src/emoji.c").read_text(encoding="utf-8"))

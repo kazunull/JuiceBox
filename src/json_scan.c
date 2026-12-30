@@ -84,11 +84,17 @@ const char *js_skip_value(const char *p, const char *end)
     if (p >= end) return NULL;
     if (*p == '"') return js_string(p, end, NULL, 0);
     if (*p == '{' || *p == '[') {
-        int depth = 0;
+        char closing[128];
+        size_t depth = 0;
         while (p < end) {
             if (*p == '"') { p = js_string(p, end, NULL, 0); if (!p) return NULL; continue; }
-            if (*p == '{' || *p == '[') depth++;
-            else if (*p == '}' || *p == ']') { depth--; if (depth == 0) return p + 1; }
+            if (*p == '{' || *p == '[') {
+                if (depth == sizeof(closing)) return NULL;
+                closing[depth++] = *p == '{' ? '}' : ']';
+            } else if (*p == '}' || *p == ']') {
+                if (*p != closing[--depth]) return NULL;
+                if (!depth) return p + 1;
+            }
             p++;
         }
         return NULL;
@@ -121,16 +127,22 @@ const char *js_field(const char *object, const char *end, const char *key)
 
 const char *js_list_first(const char *p, const char *end)
 {
-    return p && *p == '[' ? js_ws(p+1, end) : NULL;
+    if (!p || p >= end || *p != '[') return NULL;
+    p = js_ws(p + 1, end);
+    return p < end && *p != ',' && *p != '}' ? p : NULL;
 }
 
 const char *js_list_next(const char *p, const char *end)
 {
-    p = js_skip_value(p, end);
-    if (!p) return NULL;
-    p = js_ws(p, end);
-    if (*p == ',') return js_ws(p+1, end);
-    return *p == ']' ? p : NULL;
+    if (!p || p >= end) return NULL;
+    const char *next = js_skip_value(p, end);
+    if (!next || next <= p) return NULL;
+    p = js_ws(next, end);
+    if (p >= end) return NULL;
+    if (*p == ']') return p;
+    if (*p != ',') return NULL;
+    p = js_ws(p + 1, end);
+    return p < end && !strchr(",]}", *p) ? p : NULL;
 }
 
 int js_int(const char *p, int min, int max, int *out)
@@ -145,5 +157,5 @@ int js_int(const char *p, int min, int max, int *out)
 
 int js_text(const char *p, const char *end, char *out, size_t size)
 {
-    return p && js_string(p, end, out, size) && *out;
+    return out && size && p && js_string(p, end, out, size) && *out;
 }

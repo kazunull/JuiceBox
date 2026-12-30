@@ -57,7 +57,7 @@ static void favorites_input(uint32_t pressed, int move, int cross, int circle)
     if (cross) {                               /* alle Favoriten als Warteschlange abspielen */
         profile_menu.list = 0;
         profile_play((unsigned)fav_index[fav_sel]);
-    } else if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+    } else if (pressed & PAD_BUTTON_SQUARE) {
         int ok = profile_remove_track((unsigned)fav_index[fav_sel]);
         profile_menu.revision++;
         toast(T(ok ? S_PROFILE_REMOVED : S_PROFILE_SAVE_ERROR));

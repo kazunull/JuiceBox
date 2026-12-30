@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <orbis/Pad.h>
+#include <ps5.h>
 #include <pthread.h>
 
 #include "i18n.h"
@@ -55,10 +55,7 @@ static Request request;
 static Page page, pending_page;
 static Detail detail, pending_detail;
 
-static const char *loc(const char *de, const char *en)
-{
-    return i18n_lang() == LANG_DE ? de : en;
-}
+#define loc(de, en) KZ_TR(de, en)
 
 static Value field(Value obj, const char *key)
 {
@@ -276,43 +273,44 @@ void tracker_shutdown(void)
 }
 
 unsigned tracker_revision(void) { return revision; }
+int tracker_loading(void) { return busy; }
 const char *tracker_song_id(void) { return page.count ? page.songs[selected].id : NULL; }
 
 int tracker_input(unsigned pressed, unsigned repeat)
 {
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    if (pressed & PAD_BUTTON_CIRCLE) {
         if (!expanded) return TRACKER_BACK;
         expanded = 0;
         revision++;
         return TRACKER_STAY;
     }
     if (busy) return TRACKER_STAY;
-    if ((pressed & ORBIS_PAD_BUTTON_R3) && page.count) return TRACKER_SONG_MENU;
-    if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+    if ((pressed & PAD_BUTTON_R3) && page.count) return TRACKER_SONG_MENU;
+    if (pressed & PAD_BUTTON_TRIANGLE) {
         editing = text_input_open(page.query);
         if (!editing) { failed = -103; revision++; }
         return TRACKER_STAY;
     }
-    if ((pressed & ORBIS_PAD_BUTTON_L2) && page.offset > 0) {
+    if ((pressed & PAD_BUTTON_L2) && page.offset > 0) {
         start(page.query, page.offset > TRACKER_PAGE_SIZE ? page.offset - TRACKER_PAGE_SIZE : 0, NULL);
         return TRACKER_STAY;
     }
-    if ((pressed & ORBIS_PAD_BUTTON_R2) && page.next && page.offset <= INT_MAX - TRACKER_PAGE_SIZE) {
+    if ((pressed & PAD_BUTTON_R2) && page.next && page.offset <= INT_MAX - TRACKER_PAGE_SIZE) {
         start(page.query, page.offset + TRACKER_PAGE_SIZE, NULL);
         return TRACKER_STAY;
     }
-    int next = selected + !!(repeat & ORBIS_PAD_BUTTON_DOWN) - !!(repeat & ORBIS_PAD_BUTTON_UP);
+    int next = selected + !!(repeat & PAD_BUTTON_DOWN) - !!(repeat & PAD_BUTTON_UP);
     if (next != selected && next >= 0 && next < page.count) {
         selected = next;
         expanded = 0;
         failed = 0;
         revision++;
     }
-    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+    if (pressed & PAD_BUTTON_CROSS) {
         if (page.count) start(NULL, 0, page.songs[selected].id);
         else start(page.query, 0, NULL);
     }
-    return (pressed & ORBIS_PAD_BUTTON_SQUARE) && page.count ? TRACKER_PLAY : TRACKER_STAY;
+    return (pressed & PAD_BUTTON_SQUARE) && page.count ? TRACKER_PLAY : TRACKER_STAY;
 }
 
 static void title_key(const char *title, char *out, size_t cap)
@@ -394,17 +392,17 @@ int tracker_cover_paths(char paths[][128], const char **out)
 
 void tracker_draw(int focused, int playable, const UiTexture *covers)
 {
-    const float x = UI_SIDEBAR_W + 24, right = 1248;
-    const float detail_x = 865, detail_w = right - detail_x;
-    ui_text("Tracker", x, 84, 34, THEME_TEXT, 620);
-    ui_text_right("juicewrld.io", right, 100, 17, THEME_ACCENT);
-    ui_round_rect(x, 139, detail_x - x - 16, 43, 9, THEME_PANEL_SOFT);
+    const float x = UI_PAD, right = UI_W - UI_PAD;
+    const float detail_x = 800, detail_w = right - detail_x;
+    ui_text(T(S_TAB_TRACKER), x, 104, 28, THEME_TEXT, 620);
+    ui_text_right("juicewrld.io", right, 115, 16, THEME_ACCENT);
+    ui_round_rect(x, 144, detail_x - x - 16, 41, 9, THEME_PANEL_SOFT);
     ui_text(page.query[0] ? page.query : loc("Songs und Versionen suchen", "Search songs and versions"),
-            x + 17, 150, 18, THEME_TEXT, detail_x - x - 70);
+            x + 17, 154, 18, THEME_TEXT, detail_x - x - 70);
     if (page.count) {
         char positions[64];
         snprintf(positions, sizeof(positions), "%d–%d / %d", page.offset + 1, page.offset + page.count, page.total);
-        ui_text_right(positions, right, 151, 15, THEME_TEXT_DIM);
+        ui_text_right(positions, right, 157, 15, THEME_TEXT_DIM);
     }
     ui_panel(x, 195, detail_x - x - 16, 423);
     ui_panel(detail_x, 195, detail_w, 423);
@@ -417,8 +415,11 @@ void tracker_draw(int focused, int playable, const UiTexture *covers)
         }
         ui_draw_track_cover(&covers[i], song->title, song->era, x + 14, y + 6, 36);
         ui_text(song->title, x + 61, y + 5, 17, THEME_TEXT, 390);
-        ui_text(song->version[0] ? song->version : song->era, x + 61, y + 27, 13, THEME_TEXT_DIM, 390);
-        ui_text_right(status_label(song->status), detail_x - 34, y + 16, 13, THEME_ACCENT);
+        char line[280];                         /* Ära, Version und Status stehen direkt beim Titel */
+        snprintf(line, sizeof(line), "%s%s%s  ·  ", song->era, *song->era && *song->version ? "  ·  " : "", song->version);
+        float at = x + 61;
+        if (*song->era || *song->version) at += ui_text(line, at, y + 26, 14, THEME_TEXT_DIM, 480);
+        ui_text(status_label(song->status), at, y + 26, 14, THEME_ACCENT, detail_x - 34 - at);
     }
     if (!page.count && !busy && !failed)
         ui_text(loc("Keine Treffer", "No matches"), x + 22, 231, 21, THEME_TEXT_DIM, 550);
@@ -455,8 +456,7 @@ void tracker_draw(int focused, int playable, const UiTexture *covers)
         detail_line(loc("Veröffentlicht", "Released"), song->released, col, &y, width);
         detail_line(loc("Laufzeit", "Duration"), song->duration, col, &y, width);
     }
-    ui_text(playable ? loc("Viereck  In JuiceBox abspielen", "Square  Play in JuiceBox") :
-                       loc("Keine eindeutige Audiodatei im Katalog", "No unique audio match in library"),
-            col, 583, 15, playable ? THEME_ACCENT : THEME_TEXT_DIM, width);
+    if (playable) ui_key_hints(loc("Viereck  In JuiceBox abspielen", "Square  Play in JuiceBox"), col, 583, col + width);
+    else ui_text(loc("Keine eindeutige Audiodatei im Katalog", "No unique audio match in library"), col, 583, 15, THEME_TEXT_DIM, width);
 }
 

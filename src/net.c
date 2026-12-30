@@ -1,5 +1,5 @@
 /*
- * net.c - HTTP(S)-Client auf Basis von sceHttp (OpenOrbis).
+ * net.c - HTTP(S)-Client auf Basis von sceHttp (PS4).
  *
  * Medien-Anfragen (Chat nutzt separat TLS-Pruefung ohne Redirects):
  *  - Das Server-Zertifikat wird geprueft (siehe tls_check_disabled).
@@ -13,25 +13,22 @@
 #include <strings.h>
 #include <stdbool.h>
 
-#include <orbis/Http.h>
-#include <orbis/Ssl.h>
-#include <orbis/Net.h>
-#include <orbis/Sysmodule.h>
+#include <ps5.h>
 
 #include "net.h"
+#include "update.h"
 #include "chat_net.h"
 #ifndef KZ_BGM_MODULE
+#include "explore.h"
 #include "cloud.h"
 #include "party_server.h"
 #include <errno.h>
 #include <unistd.h>
 #include <fcntl.h>
 #endif
-#include <orbis/libkernel.h>
 #include "log.h"
 #include "music_api.h"
 #include "radio.h"
-#include "update.h"
 
 #define NET_USER_AGENT       "JuiceBox (PlayStation 4)"
 #define NET_POOL_SIZE        (32 * 1024)
@@ -40,6 +37,7 @@
 #define NET_HEADER_OVERWRITE 0           /* SCE_HTTP_HEADER_OVERWRITE */
 #define NET_HTTPS_FLAG_SERVER_VERIFY 0x01u
 #define NET_MAX_REDIRECTS    5
+#define NET_HEADER_MAX       (32 * 1024)          /* ab Werk 5000 Bytes, GitHub schickt beim Download ueber 5700 */
 #define NET_URL_MAX          2048
 #define RESPONSE_LIMIT       (64u * 1024 * 1024)        /* Obergrenze fuer Antworten im Speicher */
 #define DOWNLOAD_LIMIT       (1024LL * 1024 * 1024)     /* groesste Datei, die gespeichert wird */
@@ -75,11 +73,11 @@ int net_init(void)
     if (s_inited)
         return 0;
 
-    /* Im Shell-Prozess sind diese Module meist schon geladen; ein Fehler hier
+    /* Im Companion sind diese Module meist schon geladen; ein Fehler hier
      * ist daher nicht fatal, die eigentliche Pruefung machen sceNet/sceSsl/sceHttp. */
-    int m1 = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
-    int m2 = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SSL);
-    int m3 = (int)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_HTTP);
+    int m1 = sceSysmoduleLoadModuleInternal(SYSMODULE_NET);
+    int m2 = sceSysmoduleLoadModuleInternal(SYSMODULE_SSL);
+    int m3 = sceSysmoduleLoadModuleInternal(SYSMODULE_HTTP);
     if (m1 < 0 || m2 < 0 || m3 < 0)
         kz_log("[net] sysmodule: net=0x%X ssl=0x%X http=0x%X (wird ignoriert)", m1, m2, m3);
 
@@ -93,11 +91,11 @@ int net_init(void)
     s_net_mem_id = ret;
 
     ret = sceSslInit(NET_SSL_POOL_SIZE);
-    if (ret < 0) { kz_log("[net] sceSslInit 0x%08X", ret); return -5; }
+    if (ret < 0) { kz_log("[net] sceSslInit 0x%08X", ret); sceNetPoolDestroy(s_net_mem_id); return -5; }
     s_ssl_ctx_id = ret;
 
     ret = sceHttpInit(s_net_mem_id, s_ssl_ctx_id, NET_HTTP_POOL_SIZE);
-    if (ret < 0) { kz_log("[net] sceHttpInit 0x%08X", ret); return -6; }
+    if (ret < 0) { kz_log("[net] sceHttpInit 0x%08X", ret); sceSslTerm(s_ssl_ctx_id); sceNetPoolDestroy(s_net_mem_id); return -6; }
     s_http_ctx_id = ret;
 
     s_inited = true;
@@ -181,7 +179,7 @@ static int open_once(NetStream *s, const char *url, int64_t range_start, const c
     int32_t len_type = 0;
     size_t  clen = 0;
 
-    s->tpl = sceHttpCreateTemplate(s_http_ctx_id, NET_USER_AGENT, ORBIS_HTTP_VERSION_1_1, 1);
+    s->tpl = sceHttpCreateTemplate(s_http_ctx_id, NET_USER_AGENT, HTTP_VERSION_1_1, 1);
     if (s->tpl < 0) { s->tpl = 0; return -10; }
 
     if (tls_check_disabled()) {
@@ -196,11 +194,14 @@ static int open_once(NetStream *s, const char *url, int64_t range_start, const c
     sceHttpSetSendTimeOut(s->tpl, station ? 3000000 : 15000000);
     sceHttpSetRecvTimeOut(s->tpl, (uint32_t)(station ? (stream ? 6000000 : 4000000) : 20000000));
 
+    ret = sceHttpSetResponseHeaderMaxSize(s->tpl, NET_HEADER_MAX);
+    if (ret < 0) kz_log("[net] header limit 0x%08X", ret);
+
     s->conn = sceHttpCreateConnectionWithURL(s->tpl, url, true);
     if (s->conn < 0) { s->conn = 0; return -11; }
 
     size_t body_size = body ? strlen(body) : 0;
-    s->req = sceHttpCreateRequestWithURL(s->conn, body ? ORBIS_METHOD_POST : ORBIS_METHOD_GET, url, body_size);
+    s->req = sceHttpCreateRequestWithURL(s->conn, body ? HTTP_POST : HTTP_GET, url, body_size);
     if (s->req < 0) { s->req = 0; return -12; }
 
     sceHttpSetAutoRedirect(s->req, 0);
@@ -222,7 +223,7 @@ static int open_once(NetStream *s, const char *url, int64_t range_start, const c
     s->status = status;
 
     s->content_length = -1;
-    if (sceHttpGetResponseContentLength(s->req, &len_type, &clen) >= 0 && len_type == ORBIS_HTTP_CONTENTLEN_EXIST)
+    if (sceHttpGetResponseContentLength(s->req, &len_type, &clen) >= 0 && len_type == HTTP_LENGTH_KNOWN)
         s->content_length = (int64_t)clen;
 
     char  *hdr = NULL;
@@ -258,7 +259,7 @@ static int open_once(NetStream *s, const char *url, int64_t range_start, const c
     return 0;
 }
 
-static int audio_path_allowed(const char *encoded, size_t length)
+static int audio_path_allowed(const char *encoded, size_t length, int (*allowed)(const char *))
 {
     char path[sizeof(((ApiTrack *)0)->path)];
     size_t written = 0;
@@ -275,7 +276,7 @@ static int audio_path_allowed(const char *encoded, size_t length)
         path[written++] = (char)c;
         if (i + 1 == length) {
             path[written] = 0;
-            return music_track_path(path);
+            return allowed(path);
         }
     }
     return 0;
@@ -287,9 +288,17 @@ static int net_url_allowed(const char *url, const char *target, int64_t range_st
     if (!strncmp(url, "https://lrclib.net/api/", sizeof("https://lrclib.net/api/") - 1))
         return !body && !range_start && !strcmp(url, target) && !strpbrk(url, " \r\n\t#\\") &&
                !strstr(url, "/../");
+    if (!strcmp(url, UPDATE_URL)) return !body && !range_start && !strcmp(url, target);
+    if (!strncmp(url, UPDATE_PKG_URL, sizeof(UPDATE_PKG_URL) - 1)) {     /* GitHub leitet auf seinen Dateispeicher um */
+        static const char store[] = "https://release-assets.githubusercontent.com/";
+        const char *path = url + sizeof(UPDATE_PKG_URL) - 1;
+        return !body && !range_start && !tls_check_disabled() && !strstr(path, "..") &&
+               !path[strspn(path, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-/")] &&
+               (!strcmp(url, target) || (!strncmp(target, store, sizeof(store) - 1) && !strpbrk(target, " \r\n")));
+    }
     if (!strcmp(url, RADIO_STREAM_URL) || !strcmp(url, RADIO_LIVE_URL))
         return !body && range_start == 0 && !strcmp(url, target);
-    if (!strcmp(url, MUSIC_LIST_URL) || !strcmp(url, UPDATE_URL))
+    if (!strcmp(url, MUSIC_LIST_URL))
         return !body && range_start == 0 && !strcmp(url, target);
     int cover = !strncmp(url, MUSIC_COVER_URL, sizeof(MUSIC_COVER_URL) - 1);
     if (cover || !strncmp(url, MUSIC_AUDIO_URL, sizeof(MUSIC_AUDIO_URL) - 1)) {
@@ -298,8 +307,15 @@ static int net_url_allowed(const char *url, const char *target, int64_t range_st
         int archive = !cover && !strncmp(path, "Cover%20Arts/", sizeof("Cover%20Arts/") - 1);
         return !body && !strcmp(url, target) && !strpbrk(path, "\r\n#") &&
                ((cover || archive) ? range_start == 0 && !strcmp(path + length, MUSIC_COVER_SMALL) : !path[length]) &&
-               (archive || audio_path_allowed(path, length));
+               (archive || audio_path_allowed(path, length, music_track_path));
     }
+    if (!strncmp(url, MUSIC_SNIPPET_URL, sizeof(MUSIC_SNIPPET_URL) - 1)) {
+        const char *path = url + sizeof(MUSIC_SNIPPET_URL) - 1;
+        return !body && !strcmp(url, target) && !strpbrk(path, "&\r\n#") && audio_path_allowed(path, strlen(path), music_snippet_path);
+    }
+#ifndef KZ_BGM_MODULE
+    if (explore_url(url)) return !body && !range_start && !strcmp(url, target);
+#endif
     return !strncmp(target, "https://juicewrld.io/", sizeof("https://juicewrld.io/") - 1) &&
            !strpbrk(target, "\r\n");
 }
@@ -329,7 +345,7 @@ static char installation[33];
 
 static int installation_ready(void)
 {
-    const char *path = "/data/juicebox/installation.id";
+    const char *path = JB_DATA_DIR "/installation.id";
     char id[33] = {0};
     pthread_mutex_lock(&install_lock);
     if (!installation[0]) {
@@ -339,10 +355,10 @@ static int installation_ready(void)
                 memcpy(installation,id,33);
             fclose(f);
         } else if (errno==ENOENT && party_random_id(id)) {
-            int fd = open("/data/juicebox/installation.tmp",O_WRONLY|O_CREAT|O_TRUNC,0600);
+            int fd = open(JB_DATA_DIR "/installation.tmp",O_WRONLY|O_CREAT|O_TRUNC,0600);
             if (fd>=0) {
                 int ok = write(fd,id,32)==32 && fsync(fd)==0;
-                if (close(fd)==0 && ok && rename("/data/juicebox/installation.tmp",path)==0)
+                if (close(fd)==0 && ok && rename(JB_DATA_DIR "/installation.tmp",path)==0)
                     memcpy(installation,id,33);
             }
         }
@@ -361,13 +377,13 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     int status = 0, redirect = 1;
     size_t used = 0, len = body ? strlen(body) : 0;
     const int slot = !strncmp(path,"/cup",4) ? NET_CUP : !strncmp(path,"/cards",6) ? NET_CARDS : NET_CHAT;
-    const int chat = strcmp(path,"/songreport") && strcmp(path,"/blocked") && strcmp(path,"/access");
+    const int chat = strcmp(path,"/songreport") && strcmp(path,"/bugreport") && strcmp(path,"/blocked") && strcmp(path,"/access");
     int n = snprintf(url,sizeof(url),"%s%s",origin,path);
     if (!s_inited || n<0 || n>=sizeof(url) || len>1400 || cap<2 ||
         !net_url_allowed(url,url,0,body,origin)) return 0;
 
     /* Fresh template: use platform trust and hostname checks, never the media callback. */
-    s.tpl = sceHttpCreateTemplate(s_http_ctx_id,NET_USER_AGENT,ORBIS_HTTP_VERSION_1_1,0);
+    s.tpl = sceHttpCreateTemplate(s_http_ctx_id,NET_USER_AGENT,HTTP_VERSION_1_1,0);
     if (s.tpl<=0 || (!strncmp(origin,"https:",6) &&
         sceHttpsEnableOption(s.tpl,NET_HTTPS_FLAG_SERVER_VERIFY)<0)) goto done;
     if (sceHttpSetConnectTimeOut(s.tpl,3000000)<0 || sceHttpSetResolveTimeOut(s.tpl,3000000)<0 ||
@@ -375,7 +391,7 @@ int net_chat(const char *origin, const char *path, const char *token, const char
     sceHttpSetRecvTimeOut(s.tpl,3000000);
     s.conn = sceHttpCreateConnectionWithURL(s.tpl,url,false);
     if (s.conn<=0) goto done;
-    s.req = sceHttpCreateRequestWithURL(s.conn,body ? ORBIS_METHOD_POST : ORBIS_METHOD_GET,url,len);
+    s.req = sceHttpCreateRequestWithURL(s.conn,body ? HTTP_POST : HTTP_GET,url,len);
     if (s.req<=0) goto done;
     sceHttpSetAutoRedirect(s.req,0);
     if (sceHttpGetAutoRedirect(s.req,&redirect)<0 || redirect) goto done;

@@ -10,7 +10,7 @@ try {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root/ps4/build_companion.ps1"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    & $make -j4 all
+    & $make -j2 all
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $pkg = 'IV0000-KZMU00001_00-KAZUMUSIC0000000.pkg'
     $tool = Join-Path $env:OO_PS4_TOOLCHAIN 'bin/windows/PkgTool.Core.exe'

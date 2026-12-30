@@ -1,19 +1,31 @@
 static int fm_on(void) { return ST->radio || fm.started || fm.waiting; }
 
-/* Remix/KI: vom Admin gesperrt, oder der Titel sagt es selbst. Offizielle Veroeffentlichungen
- * duerfen "Remix" heissen, solange sie nicht gesperrt sind. */
-static int fm_unwanted(const ApiTrack *track, const char *title)
-{
-    if (cloud_blocked(title)) return 1;
-    if (!cloud_marked(title)) return 0;
-    return !(track && cloud_marked(track->title) &&
-             !strncmp(track->path, API_RELEASED_ROOT, sizeof(API_RELEASED_ROOT) - 1));
-}
-
+/* Nur was nach Meldungen auf der Sperrliste des Servers steht; "Remix" im Titel allein sperrt nichts. */
 static int fm_live_unwanted(void)
 {
     return ST->radio && g_radio.status == 1 && !g_radio.ad && *g_radio.title &&
-           fm_unwanted(mini_song(), g_radio.title);
+           cloud_blocked(g_radio.title);
+}
+
+/* Nur auf dieser Konsole stumm, bis der Sender weiterspringt. */
+static int fm_live_muted(void)
+{
+    return ST->radio && *fm.muted && !strcmp(fm.muted, g_radio.title);
+}
+
+static void fm_report_enter(void)
+{
+    static const char *const reasons[FR_REASONS] = {"remix", "ai", "artist", "info", "sound"};
+    if (fm.report_row == FR_MUTE)
+        snprintf(fm.muted, sizeof(fm.muted), "%s", !strcmp(fm.muted, fm.report_title) ? "" : fm.report_title);
+    else if (fm.report_row < FR_REASONS) {
+        const int again = !strcmp(fm.reported, fm.report_title);
+        const int sent = !again && cloud_report(fm.report_title, fm.report_artist, reasons[fm.report_row]);
+        if (sent) snprintf(fm.reported, sizeof(fm.reported), "%s", fm.report_title);
+        toast(again ? KZ_TR("Dieses Lied hast du schon gemeldet", "You already reported this song") :
+              sent ? KZ_TR("Meldung wird gesendet …", "Sending report …") : KZ_TR("Kein Server eingerichtet", "No server configured"));
+    }
+    fm.menu = 0;
 }
 
 static const ApiTrack *fm_lyrics_track(int next)
@@ -131,7 +143,7 @@ static void fm_fill(void)
         int choice = fm.pool[index];
         if (++index == fm.pool_count) index = 0;
         const ApiTrack *track = &g_tracks[choice];
-        if (!music_track_path(track->path) || fm_unwanted(track, track->title)) continue;
+        if (!music_track_path(track->path) || cloud_blocked(track->title)) continue;
         uint64_t key = fm_key(track);
         if (radio_excluded(key) || (fm.started && key == fm_key(&fm.track)) || key == fm.live.key)
             continue;
@@ -172,7 +184,7 @@ static int fm_send(void)
     for (int tries = 0; fm.pool_count && tries < 10*FM_AHEAD && n < FM_AHEAD; tries++) {
         fm.rng = fm.rng*1664525u+1013904223u;
         const ApiTrack *track = &g_tracks[fm.pool[(fm.rng >> 8) % (unsigned)fm.pool_count]];
-        if (!music_track_path(track->path) || fm_unwanted(track, track->title) || radio_excluded(fm_key(track))) continue;
+        if (!music_track_path(track->path) || cloud_blocked(track->title) || radio_excluded(fm_key(track))) continue;
         int i = 0;
         while (i < n && strcmp(paths[i], track->path)) i++;
         if (i == n) paths[n++] = track->path;
@@ -246,43 +258,76 @@ static void fm_tick(int catalog_changed)
         fm_fill();
         fm.revision++;
     }
+    static char live_id[sizeof(g_radio.id)];
+    static unsigned live_catalog;
     int live_track = ST->radio && g_radio.status == 1 && !g_radio.ad && *g_radio.title;
-    int ended = fm.live.key && (!ST->radio || (live_track && strcmp(fm.live.title, g_radio.title)));
+    int ended = fm.live.key && (!ST->radio || (live_track && other_song(fm.live.title, live_id, &g_radio)));
     if (ended) {
         fm_push(&fm.live);
         fm.live = (RadioHistory){0};
     }
+    int started = 0;
     if (live_track && !fm.live.key) {
-        const ApiTrack *track = mini_song();
-        fm.live.key = track ? fm_key(track) : radio_track_key(g_radio.title);
+        started = 1;
         snprintf(fm.live.title, sizeof(fm.live.title), "%s", g_radio.title);
         snprintf(fm.live.subtitle, sizeof(fm.live.subtitle), "%s · %s", g_radio.artist, g_radio.album);
-        snprintf(fm.live.cover, sizeof(fm.live.cover), "@radio:%s", g_radio.title);
         fm.changed = sceKernelGetProcessTime();
         fm.revision++;
+        *live_id = 0;
+    }
+    if (started || (live_track && (strcmp(live_id, g_radio.id) || live_catalog != audio_revision))) {     /* ID oder Katalog kommen manchmal erst nach */
+        live_catalog = audio_revision;
+        const ApiTrack *track = mini_song();
+        fm.live.key = track ? fm_key(track) : radio_track_key(g_radio.title);
+        radio_art(fm.live.cover, sizeof(fm.live.cover));
+        snprintf(live_id, sizeof(live_id), "%s", g_radio.id);
+    }
+    static char announced[sizeof(g_radio.next_title)];
+    if (live_track && g_archive_count && strcmp(announced, g_radio.next_title)) {
+        snprintf(announced, sizeof(announced), "%s", g_radio.next_title);
+        const int next = *announced ? music_match_radio(g_tracks, g_archive_count, announced, "") : -1;
+        if (next >= 0 && track_liked(&g_tracks[next])) {
+            char text[sizeof(g.toast)];
+            snprintf(text, sizeof(text), KZ_TR("Gleich im Radio, dein Favorit: %s", "Up next on the radio, your favorite: %s"), announced);
+            toast(text);
+        }
     }
     fm_follow();
     if (fm.started && !remote_radio_active()) fm_finish_local();
-    else if (fm.started && ST->state == PLAYER_STOPPED) fm_advance();
+    else if (fm.started && (ST->state == PLAYER_STOPPED || ST->wait)) fm_advance();
     if (fm.waiting && (fm.count || g.cat_error < 0 ||
                        (g_archive_count && (fm.station != RADIO_CHARTS || !charts_loading()))))
         fm_advance();
 }
 
+/* Warteschlange des Senders: Titel, dazu der Kuenstler. Ohne Liste bleibt der eine naechste Titel. */
+static int fm_live_queue(void) { return g_radio.queued ? g_radio.queued : *g_radio.next_title || *g_radio.next; }
+
+static const char *fm_live_title(int i, char *artist, size_t size)
+{
+    *artist = 0;
+    if (i >= g_radio.queued) return *g_radio.next_title ? g_radio.next_title : g_radio.next;
+    const char *text = g_radio.queue[i], *gap = strstr(text, " \u2014 ");
+    if (!gap || !gap[5]) return text;
+    snprintf(artist, size, "%.*s", (int)(gap-text), text);
+    return gap+5;
+}
+
 static int fm_paths(const char **paths)
 {
     paths[0] = fm.started ? fm.track.path : g_radio_art;
-    for (int i = 0; i < RADIO_QUEUE; i++)
+    for (int i = 0; i < RADIO_PREVIEW; i++)
         paths[1+i] = !ST->radio && i < fm.count ? g_tracks[fm.queue[i]].path : "";
-    if (ST->radio && g_radio.next_title[0]) {
-        snprintf(next_radio_art, sizeof(next_radio_art), "@radio:%s", g_radio.next_title);
-        paths[1] = next_radio_art;
+    for (int i = 0; ST->radio && i < fm_live_queue(); i++) {
+        char artist[128];
+        snprintf(next_radio_art[i], sizeof(next_radio_art[i]), "@radio:%s", fm_live_title(i, artist, sizeof(artist)));
+        paths[1+i] = next_radio_art[i];
     }
     for (int i = 0; i < FM_HISTORY_COVERS; i++) {
         const RadioHistory *entry = radio_history_at(i);
-        paths[1+RADIO_QUEUE+i] = entry ? entry->cover : "";
+        paths[1+RADIO_PREVIEW+i] = entry ? entry->cover : "";
     }
-    return 1+RADIO_QUEUE+FM_HISTORY_COVERS;
+    return 1+RADIO_PREVIEW+FM_HISTORY_COVERS;
 }
 
 static void fm_power(void)
@@ -344,7 +389,7 @@ static void fm_expand(int expanded)
 
 static int fm_move(int item, int dx, int dy)
 {
-    static const int rows[] = {RF_POWER, RF_AUTO, RF_STATION, RF_ACTION, RF_CHAT, RF_HISTORY, RF_HISTORY+1};
+    static const int rows[] = {RF_POWER, RF_ACTION, RF_CHAT, RF_HISTORY, RF_HISTORY+1};
     int row = 0;
     while (item >= rows[row+1]) row++;
     if (dy) {
@@ -369,6 +414,13 @@ static int fm_move(int item, int dx, int dy)
 static void fm_input(int dx, int dy, int enter, int back)
 {
     int item = fm_focusable(fm.focus) ? fm.focus : RF_ACTION;
+    if (fm.menu == FM_MENU_REPORT) {
+        if (back) fm.menu = 0;
+        else if (enter) fm_report_enter();
+        else if (dy) fm.report_row = (fm.report_row+dy+FR_ROWS)%FR_ROWS;
+        fm.revision++;
+        return;
+    }
     if (back) {
         if (fm.menu) fm.menu = 0;
         else if (fm.expanded) fm_expand(0);
@@ -390,14 +442,15 @@ static void fm_input(int dx, int dy, int enter, int back)
             if (fm.started && ST->state == PLAYER_PAUSED) remote_send("toggle");
             else fm_power();
         } else if (item == RF_SKIP && ST->radio) {
-            toast(cloud_report(g_radio.title, g_radio.artist)
-                      ? KZ_TR("Meldung wird gesendet …", "Sending report …")
-                      : KZ_TR("Kein Server eingerichtet", "No server configured"));
+            fm.menu = FM_MENU_REPORT;                       /* erst der Grund, dann die Meldung */
+            fm.report_row = FR_CANCEL;
+            snprintf(fm.report_title, sizeof(fm.report_title), "%s", g_radio.title);
+            snprintf(fm.report_artist, sizeof(fm.report_artist), "%s", g_radio.artist);
         } else if (item == RF_SKIP) fm_advance();
         else if (item == RF_LIKE) mini_save(0);
         else if (item == RF_LYRICS) np_open();
         else if (item == RF_SAVE) mini_download();
-        else if (item == RF_MORE) fm.menu = 1;
+        else if (item == RF_MORE) fm.menu = FM_MENU_BLOCK;
         else if (item == RF_HISTORY) fm_expand(!fm.expanded);
     } else if (dx || dy) {
         fm.menu = 0;

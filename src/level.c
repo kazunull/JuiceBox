@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <limits.h>
+#include "i18n.h"
 #include "level.h"
 #include "ui.h"
 #include "theme.h"
@@ -9,14 +10,14 @@
 #include <windows.h>
 #define XP_FILE "build/preview/level.txt"
 #else
-#define XP_FILE "/data/juicebox/level.txt"
+#define XP_FILE JB_DATA_DIR "/level.txt"
 #endif
 
 static int xp = -1;
 
-static int load_xp(void)
+int level_read(const char *file)
 {
-    FILE *f = fopen(XP_FILE, "rb");
+    FILE *f = fopen(file, "rb");
     if (!f) return 0;
     char buf[12];
     size_t n = fread(buf, 1, sizeof(buf), f);
@@ -33,6 +34,8 @@ static int load_xp(void)
     return value;
 }
 
+static int load_xp(void) { return level_read(XP_FILE); }
+
 static int threshold(int level) { return 40*level*(level-1); }
 
 int level_current(void)
@@ -42,6 +45,10 @@ int level_current(void)
     while (level < 50 && xp >= threshold(level+1)) level++;
     return level;
 }
+
+const char *level_file(void) { return XP_FILE; }
+int level_xp(void) { return xp < 0 ? xp = load_xp() : xp; }
+void level_reload(void) { xp = -1; }
 
 int level_award(int points)
 {
@@ -72,12 +79,18 @@ float level_progress(void)
     return l == 50 ? 1.f : (float)(xp-start)/(threshold(l+1)-start);
 }
 
+float level_fill(void)
+{
+    int l = level_current();
+    return l == 50 ? 1.f : (float)xp/threshold(l+1);
+}
+
 void level_bar(float x, float y, float width, int details)
 {
     int l = level_current(), end = threshold(l+1);
-    float progress = level_progress();
+    float progress = level_fill();
     char label[48];
-    snprintf(label, sizeof(label), "Level %d", l);
+    snprintf(label, sizeof(label), KZ_TR("Level %d", "Level %d"), l);
     ui_text(label, x, y, 21, THEME_BRAND, width);
     if (details) {
         if (l == 50) snprintf(label, sizeof(label), "%d XP   MAX", xp);

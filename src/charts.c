@@ -3,8 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <orbis/Pad.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 
 #include "charts.h"
 #include "home.h"
@@ -184,15 +183,15 @@ const char *charts_hints(void)
 
 int charts_input(unsigned pressed, unsigned repeat)
 {
-    if (pressed & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_LEFT)) return CHARTS_BACK;
-    int next = selected + !!(repeat & ORBIS_PAD_BUTTON_DOWN) - !!(repeat & ORBIS_PAD_BUTTON_UP);
+    if (pressed & PAD_BUTTON_CIRCLE) return CHARTS_BACK;
+    int next = selected + !!(repeat & PAD_BUTTON_DOWN) - !!(repeat & PAD_BUTTON_UP);
     if (next != selected && next >= 0 && next <= (page.count ? page.count : 1)) {
         selected = next;
         if (selected <= first) first = selected ? selected - 1 : 0;
         if (selected > first + ROWS) first = selected - ROWS;
         revision++;
     }
-    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+    if (pressed & PAD_BUTTON_CROSS) {
         if (current()) return CHARTS_PLAY;
         charts_enter();
     }
@@ -238,7 +237,7 @@ static void trend(const Entry *e, float x, float y)
         ui_text("–", x, y, 16, THEME_TEXT_FAINT, 24);
         return;
     }
-    uint32_t color = delta > 0 ? 0x72E7A8FFu : THEME_ACCENT;
+    uint32_t color = delta > 0 ? 0x9CC07AFFu : THEME_ROSE;
     /* The bundled font does not guarantee triangle glyphs. */
     for (int i = 0; i < 7; i++)
         ui_rect(x + 6 - i, y + 5 + (delta > 0 ? i : 6 - i), 1 + 2*i, 1, color);
@@ -249,34 +248,35 @@ static void trend(const Entry *e, float x, float y)
 
 void charts_draw(int focused, const UiTexture *covers)
 {
-    const float x = UI_SIDEBAR_W + 24, w = 1248 - x;
+    const float x = UI_PAD, r = UI_W - UI_PAD, w = r - x;
     const Entry *d = &page.daily;
     const char *message = T(busy ? S_CHARTS_LOADING : S_CHARTS_ERROR);
-    ui_text(T(S_TAB_CHARTS), x, 82, 32, THEME_TEXT, 600);
-    ui_text_right("juicewrld.io", 1248, 95, 16, THEME_ACCENT);
-    ui_round_rect(x, 126, w, 98, 12, selected ? THEME_PANEL : THEME_CARD_SEL);
-    if (!selected && focused) ui_round_outline(x, 126, w, 98, 12, 2, THEME_FOCUS);
+    ui_text(T(S_TAB_CHARTS), x, 104, 28, THEME_TEXT, 600);
+    ui_text_right("juicewrld.io", r, 115, 16, THEME_ACCENT);
+    ui_round_rect(x, 144, w, 90, 12, selected ? THEME_PANEL : THEME_CARD_SEL);
+    if (!selected && focused) ui_round_outline(x, 144, w, 90, 12, 2, THEME_FOCUS);
     float left = x + (*d->id ? 109 : 20);
-    ui_text(T(S_CHARTS_DAILY), left, 137, 16, THEME_ACCENT, 520);
+    ui_text(T(S_CHARTS_DAILY), left, 153, 16, THEME_ACCENT, 520);
     if (*d->id) {
-        ui_draw_track_cover(covers++, d->title, d->era, x + 12, 137, 76);
-        ui_text(d->title, left, 159, 24, THEME_TEXT, 685);
-        ui_text(d->era, left, 191, 16, THEME_TEXT_DIM, 685);
-        ui_text(d->day, 1070, 164, 17, THEME_TEXT_DIM, 160);
-    } else ui_text(message, left, 166, 19, THEME_TEXT_DIM, 780);
+        ui_draw_track_cover(covers++, d->title, d->era, x + 12, 151, 76);
+        ui_text(d->title, left, 173, 24, THEME_TEXT, 685);
+        ui_text(d->era, left, 206, 16, THEME_TEXT_DIM, 685);
+        ui_text(d->day, r - 184, 180, 17, THEME_TEXT_DIM, 160);
+    } else ui_text(message, left, 184, 19, THEME_TEXT_DIM, 780);
 
-    ui_panel(x, 236, w, 380);
-    ui_text("#", x + 24, 246, 15, THEME_TEXT_DIM, 28);
-    ui_text(T(S_CHARTS_TITLE), x + 106, 246, 15, THEME_TEXT_DIM, 350);
-    ui_text(T(S_CHARTS_ERA), 795, 246, 15, THEME_TEXT_DIM, 170);
-    ui_text_right(T(S_CHARTS_PLAYS), 1135, 246, 15, THEME_TEXT_DIM);
+    ui_panel(x, 244, w, 374);
+    ui_text("#", x + 24, 251, 15, THEME_TEXT_DIM, 28);
+    ui_text(T(S_CHARTS_TITLE), x + 106, 251, 15, THEME_TEXT_DIM, 350);
+    ui_text(T(S_CHARTS_ERA), 795, 251, 15, THEME_TEXT_DIM, 170);
+    ui_text_right(T(S_CHARTS_PLAYS), 1135, 251, 15, THEME_TEXT_DIM);
+    ui_text(KZ_TR("Trend", "Trend"), 1160, 251, 15, THEME_TEXT_DIM, 60);
     if (!page.count) {
-        if (selected && focused) ui_round_outline(x + 8, 271, w - 16, 48, 9, 2, THEME_FOCUS);
-        ui_text(message, x + 22, 284, 18, THEME_TEXT_DIM, 800);
+        if (selected && focused) ui_round_outline(x + 8, 276, w - 16, 48, 9, 2, THEME_FOCUS);
+        ui_text(message, x + 22, 289, 18, THEME_TEXT_DIM, 800);
     }
     for (int i = 0; i < ROWS && first + i < page.count; i++) {
         const Entry *e = &page.rows[first + i];
-        float y = 271 + 48*i;
+        float y = 275 + 48*i;
         if (selected == first + i + 1) {
             ui_round_rect(x + 7, y, w - 18, 46, 9, THEME_CARD_SEL);
             if (focused) ui_round_outline(x + 7, y, w - 18, 46, 9, 2, THEME_FOCUS);
@@ -286,11 +286,11 @@ void charts_draw(int focused, const UiTexture *covers)
         ui_text_right(value, x + 43, y + 13, 17, THEME_ACCENT);
         ui_draw_track_cover(&covers[i], e->title, e->era, x + 57, y + 5, 36);
         ui_text(e->title, x + 106, y + 12, 18, THEME_TEXT, 425);
-        ui_text(e->era, 795, y + 14, 15, THEME_TEXT_DIM, 200);
+        ui_text(*e->era ? e->era : "–", 795, y + 14, 15, THEME_TEXT_DIM, 200);
         snprintf(value, sizeof(value), "%d", e->plays);
-        ui_text_right(value, 1135, y + 13, 16, THEME_TEXT);
+        ui_text_right(e->has_plays ? value : "–", 1135, y + 13, 16, THEME_TEXT);
         trend(e, 1160, y + 14);
     }
     if (page.count > ROWS)
-        ui_round_rect(1241, 271 + 336.f * first / page.count, 3, 336.f * ROWS / page.count, 1, THEME_ACCENT);
+        ui_round_rect(r - 7, 275 + 336.f * first / page.count, 3, 336.f * ROWS / page.count, 1, THEME_ACCENT);
 }

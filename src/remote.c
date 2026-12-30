@@ -684,7 +684,7 @@ static void report_tail(FILE *report, const char *path, long limit)
     fclose(src);
 }
 
-int remote_export_report(char *path, size_t size)
+int remote_export_report(const EngineStatus *st, char *path, size_t size)
 {
     const char *dirs[] = { "/mnt/usb0", "/mnt/usb1", API_DATA_DIR, KZ_DIR, "/data", NULL };
     for (int i = 0; dirs[i]; i++) {
@@ -696,16 +696,15 @@ int remote_export_report(char *path, size_t size)
         fprintf(f, "JuiceBox %s  time=%lld\nplayer=%s registered=%d matches_package=%d\n"
                    "ipc=%s index=%d state=%d pos=%.2f port=%d msg=%s\n",
                 KZ_VERSION, (long long)time(NULL), remote_info(), s_installed, s_plugin_current,
-                KZ_DIR, s_st.index, s_st.state, s_st.pos, s_st.port, s_st.msg);
+                KZ_DIR, st->index, st->state, st->pos, st->port, st->msg);
         snprintf(src, sizeof(src), "%s.old", kz_log_path());
         report_tail(f, src, 16384);
         report_tail(f, kz_log_path(), 65536);
         for (int j = 0; kz_shared_dirs[j]; j++) {
             snprintf(src, sizeof(src), "%s/status.txt", kz_shared_dirs[j]);
             report_tail(f, src, 2048);
-            snprintf(src, sizeof(src), "%s/bgm.log", kz_shared_dirs[j]);
-            report_tail(f, src, 8192);
         }
+        report_tail(f, g_kz_bgm_log, 16384);
         int failed = ferror(f);
         if (fclose(f) == 0 && !failed && rename(tmp, path) == 0) return 0;
         kz_log("[report] writing %s failed errno=%d", path, errno);
@@ -714,55 +713,3 @@ int remote_export_report(char *path, size_t size)
     return -1;
 }
 
-int remote_diag(char lines[][100], int max)
-{
-    int n = 0;
-    if (n < max) snprintf(lines[n++], 100, T(S_D_MODE), remote_info());
-    if (n < max) snprintf(lines[n++], 100, "%s", remote_plugin_needs_update() ? T(S_D_UPDATE_BG) :
-                         s_installed ? T(S_D_INSTALLED) : T(S_D_NOT_INSTALLED));
-    if (n < max) {
-        EngineStatus st;
-        int have = engine_read_status_file(&st) == 0;
-        for (int i = 0; kz_shared_dirs[i]; i++) {
-            EngineStatus other;
-            if (strcmp(kz_shared_dirs[i], KZ_DIR) && engine_read_status_at(kz_shared_dirs[i], &other) == 0 &&
-                (!have || other.alive > st.alive)) {
-                st = other;
-                have = 1;
-            }
-        }
-        if (have) {
-            long long age = (long long)time(NULL) - st.alive;
-            snprintf(lines[n++], 100, T(S_D_MODULE), st.version, i18n_phase(st.phase), st.port, age);
-            if (n < max && st.msg[0] && strcmp(st.phase, "bereit"))
-                snprintf(lines[n++], 100, "%s", st.msg);
-        } else {
-            snprintf(lines[n++], 100, "%s", T(S_D_NO_STATUS));
-        }
-    }
-    FILE *f = fopen(g_kz_bgm_log, "rb");
-    if (f && n < max) {
-        static char tail[2048];
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f);
-        long start = sz > (long)sizeof(tail) - 1 ? sz - (long)sizeof(tail) + 1 : 0;
-        fseek(f, start, SEEK_SET);
-        size_t rd = fread(tail, 1, sizeof(tail) - 1, f);
-        tail[rd] = '\0';
-        char *ls[8];
-        int lc = 0;
-        for (char *p = tail; p && *p && lc < 64; ) {
-            char *nl = strchr(p, '\n');
-            if (nl) *nl = '\0';
-            if (*p) { if (lc < 8) ls[lc++] = p; else { memmove(ls, ls + 1, sizeof(ls[0]) * 7); ls[7] = p; } }
-            p = nl ? nl + 1 : NULL;
-        }
-        int show = max - n;
-        if (show > lc) show = lc;
-        for (int i = lc - show; i < lc; i++) snprintf(lines[n++], 100, "bgm.log: %s", ls[i]);
-    } else if (n < max) {
-        snprintf(lines[n++], 100, "%s", T(S_D_NO_LOG));
-    }
-    if (f) fclose(f);
-    return n;
-}

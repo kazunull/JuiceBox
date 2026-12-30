@@ -3,7 +3,7 @@
 #ifdef KZ_PREVIEW
 #define NP_DIR "build/preview/lyrics-"
 #else
-#define NP_DIR "/data/juicebox/lyrics-"
+#define NP_DIR JB_DATA_DIR "/lyrics-"
 #endif
 enum { NP_SLOTS=8, NP_TTL=86400 };
 typedef struct {
@@ -176,7 +176,7 @@ static int resolve_id(char id[120])
     snprintf(url,sizeof url,TRACKER_BASE_URL "/search?q=%s",query);
     int rc=net_get(url,&json,&size,MAX_BODY);
     int found=rc==-404 ? 0 : rc || !json || !size ? -1 : match_id(json,size,id,0);
-    if (!found) found=match_id(json,size,id,1);
+    if (!found && json) found=match_id(json,size,id,1);
     free(json);
     return found;
 }

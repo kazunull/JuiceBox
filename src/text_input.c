@@ -55,7 +55,7 @@ static void from_wide(const wchar_t *src, char *dst, size_t size)
 }
 
 
-void text_input_init(int user) { user_id = user; }
+int text_input_init(int user) { user_id = user; return 0; }
 int text_input_active(void) { return active; }
 
 int text_input_open(const char *initial)

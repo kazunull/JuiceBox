@@ -139,9 +139,9 @@ void universe_draw(double time)
         float x = 640+copysignf(325*inner+218*outer,d)-size/2;
         float y = 306-size/2;
         float opacity = (1-.36f*inner-.26f*fminf(1,outer))*fminf(1,3-a);
-        for (int band = 0; band < 4; band++)
-            ui_rect(x+band*2, y+size+band*3, size-band*4, 3,
-                    THEME_SHADOW | (unsigned)((96-24*band)*opacity));
+        for (int band = 0; band < 14; band++)               /* weicher Schatten unter dem Cover */
+            ui_rect(x+4+band*.6f, y+size+band, size-8-band*1.2f, 1,
+                    THEME_SHADOW | (unsigned)((14-band)*(14-band)*.4f*opacity));
         if (tiles[i].px) ui_album_cover(&tiles[i], x, y, size, opacity);
         else ui_rect(x, y, size, size, (THEME_TRACK_BG & ~255u) | (unsigned)(175*opacity));
     }

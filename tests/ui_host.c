@@ -4,6 +4,7 @@
 #include "../src/discover.c"
 
 Lang i18n_lang(void) { return LANG_EN; }
+const char *i18n_pick(const char *de, const char *en) { return en; }
 int text_input_open(const char *text) { return 1; }
 int text_input_poll(char *text, size_t size) { return 0; }
 void api_cover_cache_path(const char *key, char *out, unsigned size) { assert(0); }
@@ -66,19 +67,19 @@ static void check_artwork(const char *index_path)
 static void check_navigation(void)
 {
     discover_enter(NULL);
-    discover_input(ORBIS_PAD_BUTTON_CROSS, 0);
+    discover_input(PAD_BUTTON_CROSS, 0);
     discover_poll();
     assert(feature == SONGS && result_focus && row_count == 2 && trusted_url(next_url));
-    discover_input(0, ORBIS_PAD_BUTTON_DOWN);
-    discover_input(ORBIS_PAD_BUTTON_SQUARE, 0);
+    discover_input(0, PAD_BUTTON_DOWN);
+    discover_input(PAD_BUTTON_SQUARE, 0);
     discover_poll();
     assert(feature == DETAIL && category == SONG && !strcmp(song_id, "two"));
-    discover_input(ORBIS_PAD_BUTTON_CIRCLE, 0);
+    discover_input(PAD_BUTTON_CIRCLE, 0);
     assert(feature == SONGS && result_focus && row_at == 1 && trusted_url(next_url));
-    discover_input(ORBIS_PAD_BUTTON_LEFT, 0);
-    discover_input(ORBIS_PAD_BUTTON_R2, 0);
+    discover_input(PAD_BUTTON_LEFT, 0);
+    discover_input(PAD_BUTTON_R2, 0);
     assert(!result_focus && category == ARCHIVE && feature == SNIPPETS);
-    assert(discover_input(ORBIS_PAD_BUTTON_LEFT, 0) == 1);
+    assert(discover_input(PAD_BUTTON_LEFT, 0) == 1);
     discover_shutdown();
 }
 

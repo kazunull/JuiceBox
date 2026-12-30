@@ -1,5 +1,5 @@
 /*
- * USB-Export. Brick-Schutz: es wird ausschliesslich in <USB>/Music geschrieben,
+ * USB-Export. Brick-Schutz: es wird ausschliesslich in <USB>/Music geschrieben (die Sicherung in <USB>/JuiceBox),
  * und nur wenn unter /mnt/usbN wirklich ein eigener Datentraeger eingehaengt ist.
  * Vorhandene Dateien werden nie ueberschrieben oder geloescht.
  */
@@ -70,6 +70,12 @@ static int find_usb(char *root, size_t size, dev_t *device)
     return 0;
 }
 
+int export_usb(char *root, size_t size)
+{
+    dev_t device;
+    return find_usb(root, size, &device);
+}
+
 static int on_device(const char *path, dev_t device)
 {
     struct stat st;
@@ -101,9 +107,10 @@ static void usb_name(const char *path, char *out, size_t size)
 /* 0 kopiert, 1 schon vorhanden, -1 Fehler, -2 Stick weg oder voll */
 static int copy_file(const char *from, const char *to, dev_t device, char *buffer)
 {
-    struct stat source, existing, opened;
-    if (stat(from, &source)) return -1;
-    if (!stat(to, &existing)) return existing.st_size == source.st_size ? 1 : -1;
+    struct stat existing, opened;
+    const long size = kz_file_size(from);           /* st_size liegt in der Toolchain an der falschen Stelle */
+    if (size < 0) return -1;
+    if (!stat(to, &existing)) return kz_file_size(to) == size ? 1 : -1;
 
     char part[1024];
     if ((size_t)snprintf(part, sizeof(part), "%s%s", to, PART_SUFFIX) >= sizeof(part)) return -1;
@@ -128,7 +135,7 @@ static int copy_file(const char *from, const char *to, dev_t device, char *buffe
         total += got;
         if (!rc && cancelled()) rc = -2;
     }
-    if (!rc && total != source.st_size) rc = -1;
+    if (!rc && total != size) rc = -1;
     if (!rc && fsync(out)) rc = -2;
     close(in);
     if (close(out) && !rc) rc = -2;

@@ -17,5 +17,6 @@ typedef struct {
 
 void api_cover_use_fallback(const char *data_dir);
 void api_cover_cache_path(const char *key, char *out, unsigned out_size);
+int  api_cover_cache_clear(void);        /* loescht heruntergeladene Cover, liefert die Zahl der Bilder */
 
 #endif

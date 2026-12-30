@@ -2,8 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <orbis/Pad.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "cup.h"
 #include "cards.h"
 #include "chat.h"
@@ -24,8 +23,8 @@
 #define CUP_FILE "build/preview/cup.txt"
 #define CUP_CATALOG "assets/images/music-index.json"
 #else
-#define CUP_FILE "/data/juicebox/cup.txt"
-#define CUP_CATALOG "/app0/assets/images/music-index.json"
+#define CUP_FILE JB_DATA_DIR "/cup.txt"
+#define CUP_CATALOG JB_APP_DIR "/assets/images/music-index.json"
 #endif
 
 enum { CUP_IDLE, CUP_PAGE, CUP_START, CUP_ANSWER };
@@ -317,10 +316,10 @@ static void receive(void)
     static const char *const names[] = {"long", "retry", "right", "wrong", "late"};
     int kind = 0, correct, score, seq, next;
     if (status == 200) {
-        while (js_text(js_field(p, end, "result"), end, result, sizeof(result)) &&
-               kind < 5 && strcmp(result, names[kind])) kind++;
+        if (!js_text(js_field(p, end, "result"), end, result, sizeof(result))) kind = 5;
+        while (kind < 5 && strcmp(result, names[kind])) kind++;
         int over = kind >= QUIZ_RIGHT;
-        if (*p != '{' || kind == 5 || !js_field(p, end, "result") ||
+        if (*p != '{' || kind == 5 ||
             !js_int(js_field(p, end, "correct"), over ? 0 : -1, over ? 3 : -1, &correct) ||
             !js_int(js_field(p, end, "score"), 0, 1000, &score) ||
             !js_int(js_field(p, end, "round"), 0, QUIZ_ROUNDS, &next) ||
@@ -409,22 +408,22 @@ static int busy(void) { return cup.pending || (cup_job.running && !cup_job.disca
 static void move_focus(uint32_t repeat)
 {
     int f = cup.focus;
-    if (repeat & ORBIS_PAD_BUTTON_LEFT) f = f >= FOCUS_PRIZES ? FOCUS_TABLE : f == FOCUS_TABLE ? FOCUS_TODAY : f;
-    else if (repeat & ORBIS_PAD_BUTTON_RIGHT) f = f < FOCUS_TABLE ? FOCUS_TABLE : f == FOCUS_TABLE ? FOCUS_PRIZES : f;
-    else if (repeat & ORBIS_PAD_BUTTON_UP) f -= f == FOCUS_DAYS || f == FOCUS_WINNERS;
-    else if (repeat & ORBIS_PAD_BUTTON_DOWN) f += f == FOCUS_TODAY || f == FOCUS_PRIZES;
+    if (repeat & PAD_BUTTON_LEFT) f = f >= FOCUS_PRIZES ? FOCUS_TABLE : f == FOCUS_TABLE ? FOCUS_TODAY : f;
+    else if (repeat & PAD_BUTTON_RIGHT) f = f < FOCUS_TABLE ? FOCUS_TABLE : f == FOCUS_TABLE ? FOCUS_PRIZES : f;
+    else if (repeat & PAD_BUTTON_UP) f -= f == FOCUS_DAYS || f == FOCUS_WINNERS;
+    else if (repeat & PAD_BUTTON_DOWN) f += f == FOCUS_TODAY || f == FOCUS_PRIZES;
     cup.focus = f;
 }
 
 int cup_input(uint32_t pressed, uint32_t repeat)
 {
-    int cross = pressed & ORBIS_PAD_BUTTON_CROSS;
+    int cross = pressed & PAD_BUTTON_CROSS;
     if (quiz_active()) {
         quiz_input(pressed, repeat);
         if (!quiz_active()) request_page();
         return 0;
     }
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    if (pressed & PAD_BUTTON_CIRCLE) {
         if (cup.view != VIEW_PAGE) cup.view = VIEW_PAGE;
         else cup_leave();
         return 0;
@@ -432,7 +431,7 @@ int cup_input(uint32_t pressed, uint32_t repeat)
     if (cup.view >= VIEW_RULES) { if (cross) cup.view = VIEW_PAGE; return 0; }
     if (cup.loaded && cup.view == VIEW_PAGE) move_focus(repeat);
     if (busy()) return 0;
-    if (pressed & ORBIS_PAD_BUTTON_TRIANGLE && cup.view == VIEW_PAGE) { cup.view = VIEW_RULES; return 0; }
+    if (pressed & PAD_BUTTON_TRIANGLE && cup.view == VIEW_PAGE) { cup.view = VIEW_RULES; return 0; }
     if (!cross) return 0;
     if (cup.error == CUP_NO_ACCOUNT || cup.error == 401) return 1;
     if (cup.error == CUP_NO_SERVER || cup.error == 423 || cup.error == 480) return 0;
@@ -555,8 +554,7 @@ static void draw_today(float x, float y, float w)
 /* Ein Balken je Tag; nur die besten fuenf zaehlen und leuchten. */
 static void draw_days(float x, float y, float w)
 {
-    static const char *const de[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
-    static const char *const en[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    const char *const days[] = {KZ_TR("Mo", "Mon"), KZ_TR("Di", "Tue"), KZ_TR("Mi", "Wed"), KZ_TR("Do", "Thu"), KZ_TR("Fr", "Fri"), KZ_TR("Sa", "Sat"), KZ_TR("So", "Sun")};
     const CupPage *p = &cup.page;
     int score[7], today = day_number(p->day)-day_number(p->weeks[1].monday);
     char number[16];
@@ -573,14 +571,14 @@ static void draw_days(float x, float y, float w)
             number_text(score[i], number, sizeof(number));
             ui_text_centered(number, cx, base-h-18, 12, THEME_TEXT);
         }
-        ui_text_centered(KZ_TR(de[i], en[i]), cx, base+8, 13, i == today ? THEME_ACCENT : THEME_TEXT_DIM);
+        ui_text_centered(days[i], cx, base+8, 13, i == today ? THEME_ACCENT : THEME_TEXT_DIM);
     }
 }
 
 static void draw_medals(float x, float y, float w)
 {
     static const uint32_t colors[] = {0xCD8A4BFFu, 0xC4CED6FFu, 0xFFD24AFFu};
-    const char *const names[] = {"Bronze", KZ_TR("Silber", "Silver"), "Gold"};
+    const char *const names[] = {KZ_TR("Bronze", "Bronze"), KZ_TR("Silber", "Silver"), KZ_TR("Gold", "Gold")};
     const CupPage *p = &cup.page;
     char number[16], line[96];
     card(x, y, w, 226, KZ_TR("Das kannst du gewinnen", "What you can win"));

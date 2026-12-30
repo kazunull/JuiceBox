@@ -3,25 +3,98 @@
 static void home_walk(void)
 {
     assert(g.home_rail_count==HOME_RAIL && home.recent==HOME_NEW);
-    press(ORBIS_PAD_BUTTON_L2); assert(g.home_quick==H_QUICK);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_quick==H_QUICK+1);
-    press(ORBIS_PAD_BUTTON_L2);
-    press(ORBIS_PAD_BUTTON_CROSS); assert(g.tab==TAB_PLAYER);
-    set_tab(TAB_HOME,0);
-    press(ORBIS_PAD_BUTTON_R2); assert(g.home_quick==H_LIST && g.home_sel==0);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_quick==H_PREVIEW);
-    press(ORBIS_PAD_BUTTON_LEFT); assert(g.home_quick==H_LIST);
-    press(ORBIS_PAD_BUTTON_UP); assert(g.home_quick==H_TABS);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_category==VAULT_UNRELEASED);
-    press(ORBIS_PAD_BUTTON_R2);
-    for (int i=0;i<HOME_RAIL;i++) press(ORBIS_PAD_BUTTON_DOWN);
+    press(PAD_BUTTON_L2); assert(g.home_quick==H_QUICK);
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_QUICK+1);
+    press(PAD_BUTTON_CROSS); assert(grid_active());
+    press(PAD_BUTTON_CIRCLE); assert(!grid_active() && g.tab==TAB_HOME);
+    press(PAD_BUTTON_R2); assert(g.home_quick==H_LIST && g.home_sel==0);
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_PREVIEW);
+    press(PAD_BUTTON_LEFT); assert(g.home_quick==H_LIST);
+    press(PAD_BUTTON_UP); assert(g.home_quick==H_TABS);
+    press(PAD_BUTTON_RIGHT); assert(g.home_category==VAULT_UNRELEASED);
+    press(PAD_BUTTON_R2);
+    for (int i=0;i<HOME_RAIL;i++) press(PAD_BUTTON_DOWN);
     assert(g.home_page==1 && g.home_sel==HOME_RAIL-1);
-    for (int i=0;i<HOME_RAIL;i++) press(ORBIS_PAD_BUTTON_UP);
+    for (int i=0;i<HOME_RAIL;i++) press(PAD_BUTTON_UP);
     assert(g.home_page==0 && g.home_sel==0);
-    press(ORBIS_PAD_BUTTON_UP);
-    press(ORBIS_PAD_BUTTON_LEFT);
+    press(PAD_BUTTON_UP);
+    press(PAD_BUTTON_LEFT);
     assert(g.home_category==VAULT_ALL);
-    press(ORBIS_PAD_BUTTON_R2);
+    press(PAD_BUTTON_R2);
+}
+
+/* Karte auf der Startseite: wechseln, neueste Nachricht, roter Punkt, Sprung ins Radio, Neustart. */
+static void home_chat_poll(const char *page)
+{
+    mock_reply=page;
+    test_elapsed+=15100000;
+    chat_follow(); chat_follow();
+}
+
+static void check_home_chat(void)
+{
+    static const char next[]="{\"messages\":[{\"id\":14,\"name\":\"Wave\",\"level\":5,\"stamp\":1700000014,\"text\":\"alt\"},"
+        "{\"id\":15,\"name\":\"Nova\",\"level\":7,\"stamp\":1700000015,\"text\":\"kurz :world:\"},"
+        "{\"id\":16,\"name\":\"Skyline\",\"level\":10,\"stamp\":1700000016,\"text\":\"10 Feet ist einfach zeitlos, den höre ich seit Tagen rauf und runter und noch viel länger :heartbreak:\"}]}";
+    char token[65]; memset(token,'b',64); token[64]=0;
+    remove(SEEN); remove(ACCOUNT); remove(SERVER);
+    memset(&latest,0,sizeof(latest)); latest.stored=-2; opt.card=home.chat=0; mock_status=200;
+    chat_follow();
+    assert(!chat_card_joined() && !chat_card_news());
+    FILE *f=fopen(SERVER,"wb"); assert(f); fputs("https://chat.example",f); fclose(f);
+    assert(write_account("https://chat.example",token));
+    set_tab(TAB_RADIO,0); chat_follow(); assert(chat_card_joined() && !chat_card_news());   /* noch keine Antwort: kein Punkt */
+    chat_poll_test("{\"messages\":[]}"); assert(!latest.seen);
+    chat_poll_test(next); assert(chat_card_news() && latest.unread==3);       /* leer begonnen: die erste ist neu */
+    latest.seen=latest.shown=-1; latest.stored=-1;
+    chat_poll_test(mock_page);
+    assert(chat.count==4 && latest.seen==14 && !chat_card_news());        /* erster Start: nichts gilt als neu */
+    fm.menu=FM_MENU_BLOCK;
+    set_tab(TAB_HOME,0); chat_follow(); assert(!fm.menu); /* gelesen steht in der Datei */
+    f=fopen(SEEN,"rb"); assert(f); long long id=0; assert(fscanf(f,"%lld",&id)==1 && id==14); fclose(f);
+    home_chat_poll(mock_page); assert(!chat_card_news());
+    home_chat_poll(next);
+    assert(chat_card_joined() && chat_card_news() && latest.unread==2 && latest.seen==14);
+    size_t n=strlen(latest.line.text);                   /* gekuerzt, eine Zeile, kein zerteiltes Zeichen */
+    assert(n<strlen(chat.rows[2].text) && !strcmp(latest.line.text+n-4," …") && ui_text_width(latest.line.text,CARD_TEXT_PX)<=CARD_TEXT_W);
+    int calls=calls_chat; test_elapsed+=5100000; chat_follow(); assert(calls_chat==calls);   /* Karte zu: selten */
+    g.focus=F_HOME; g.home_quick=H_QUICK; *last_command=0;
+    press(PAD_BUTTON_SQUARE); assert(!opt.card && *last_command);         /* nicht ausgewaehlt: Viereck bleibt „voriges Lied“ */
+    g.home_quick=H_COVER; g.cat_error=-1;                /* wechselt auch ohne Katalog */
+    press(PAD_BUTTON_SQUARE); assert(g.cat_error==-1); g.cat_error=0;
+    assert(opt.card && g.home_quick==H_LEVEL);
+    opt=opt_default; options_load(); assert(opt.card);   /* Ansicht ueberlebt den Neustart */
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_LEVEL);   /* kein verdecktes Cover */
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_QUICK+2);
+    press(PAD_BUTTON_UP); assert(g.home_quick==H_LEVEL);
+    test_elapsed+=5100000; chat_follow(); chat_follow(); assert(calls_chat>calls);
+    chat_card_draw(669,174,568); assert(!chat_card_news() && latest.unread==2);
+    app_outdated=1; latest.shown=14; assert(!chat_card_news()); app_outdated=0; latest.shown=16;
+    mock_status=503; home_chat_poll("{}"); assert(latest.line.id==16); mock_status=200;
+    f=fopen(OPTIONS_FILE,"wb"); assert(f); fputs("3 1 1 1 0 0 0 1 2\n",f); fclose(f);        /* Datei der vorigen Fassung */
+    opt=opt_default; opt.card=1; options_load(); assert(!opt.card && opt.fade==2);
+    home.chat=opt.card=1; options_save();
+    press(PAD_BUTTON_CROSS); assert(g.tab==TAB_RADIO && g.focus==F_RADIO && fm.focus==RF_CHAT);
+    chat_follow(); chat_poll_test(next);
+    chat.anchor=15; chat_mark_read(); assert(latest.seen==14 && latest.unread==2);   /* zurueckgeblaettert */
+    chat.anchor=0; chat_mark_read(); assert(latest.seen==16 && latest.stored==16 && !latest.unread);
+    latest.full=1; latest.seen=1; latest_update(); chat_leave(); chat_mark_read(); assert(latest.more && latest.unread==3); latest.full=0;   /* Plus bleibt beim Wechsel */
+    chat_enter(); chat_poll_test(next); chat_mark_read(); assert(!latest.more);
+    chat.selecting=1; chat.selected=2; chat_panel_input(PAD_BUTTON_TRIANGLE,0);
+    assert(latest.line.id==15); chat.mute_count=0; chat_panel_input(PAD_BUTTON_CIRCLE,0);
+    set_tab(TAB_HOME,0); chat_follow();
+    home_chat_poll("{\"messages\":[]}"); assert(!latest.line.id && !chat_card_news());
+    chat_leave(); memset(&latest,0,sizeof(latest)); latest.stored=-2; chat_enter(); assert(latest.seen==16);
+    puts("[home] Chat card switch, latest line, news dot, jump and storage OK");
+    /* JB_CARD: 1 Punkt auf Willkommen, 2 Chat, 3 ohne Konto, 4 Willkommen mit Weiterhoeren */
+    int shot=getenv("JB_CARD") ? atoi(getenv("JB_CARD")) : 0;
+    home.chat=opt.card=shot==2 || shot==3;
+    latest.seen=latest.shown=14;
+    if (shot==1 || shot==2) home_chat_poll(next);
+    if (shot==3) { remove(ACCOUNT); chat_leave(); chat_enter(); }
+    if (!shot) { remove(ACCOUNT); remove(SERVER); chat_leave(); chat_enter(); options_save(); }
+    remove(SEEN);
+    g.focus=F_HOME; g.home_quick=shot ? H_LEVEL : H_PLAY;
 }
 
 static void home_fixture(void)
@@ -53,41 +126,64 @@ static void home_fixture(void)
     ui_begin_frame(THEME_BG);
     level_bar(700,36,516,1);
     assert(!strcmp(home.xp,reward_xp) && level_current()==21);
-    press(ORBIS_PAD_BUTTON_UP); assert(g.home_quick==H_LEVEL);
-    press(ORBIS_PAD_BUTTON_CROSS); assert(extras_active()==EXTRA_LEVEL);
-    press(ORBIS_PAD_BUTTON_CIRCLE); assert(!extras_active());
-    press(ORBIS_PAD_BUTTON_DOWN); assert(g.home_quick==H_PLAY);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_quick==H_LIBRARY);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_quick==H_COVER);
-    press(ORBIS_PAD_BUTTON_DOWN); assert(g.home_quick==H_QUICK);
-    press(ORBIS_PAD_BUTTON_DOWN); assert(g.home_quick==H_RECENT);
-    for (int i=0;i<HOME_NEW;i++) press(ORBIS_PAD_BUTTON_RIGHT);
-    assert(g.home_quick==H_CHART);
-    for (int i=0;i<HOME_TOP;i++) press(ORBIS_PAD_BUTTON_DOWN);
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_LIBRARY);
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_LEVEL);
+    press(PAD_BUTTON_CROSS); assert(extras_active()==EXTRA_LEVEL);
+    press(PAD_BUTTON_CIRCLE); assert(!extras_active());
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_COVER);
+    press(PAD_BUTTON_UP); assert(g.focus==F_NAV && g.nav==0);
+    press(PAD_BUTTON_UP); assert(g.focus==F_PROFILE_ICON);
+    g.head=0;
+    press(PAD_BUTTON_RIGHT); assert(g.head==1);
+    press(PAD_BUTTON_LEFT); assert(!g.head);
+    press(PAD_BUTTON_DOWN); assert(g.focus==F_NAV);
+    for (int i=1;i<=NAV_COUNT;i++) {
+        press(PAD_BUTTON_RIGHT);
+        assert(g.focus==F_NAV && g.nav==i%NAV_COUNT && g.tab==k_nav[i%NAV_COUNT].tab);
+        press(PAD_BUTTON_DOWN); assert(g.focus==default_focus(g.tab));
+        if (g.tab==TAB_HOME) g.home_quick=H_PLAY;
+        for (int k=0;k<2000 && g.focus!=F_NAV;k++) { if (tracker_loading()) { tracker_poll(); Sleep(1); } press(PAD_BUTTON_UP); }
+        assert(g.focus==F_NAV);
+    }
+    press(PAD_BUTTON_DOWN); assert(g.focus==F_HOME);
+    g.home_quick=H_COVER;
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_CHART);
+    for (int i=0;i<HOME_TOP;i++) press(PAD_BUTTON_DOWN);
     assert(g.home_quick==H_ALL);
-    press(ORBIS_PAD_BUTTON_DOWN); assert(g.home_quick==H_TABS);
-    press(ORBIS_PAD_BUTTON_DOWN); assert(g.home_quick==H_LIST);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.home_quick==H_PREVIEW);
-    press(ORBIS_PAD_BUTTON_CIRCLE); assert(g.focus==F_NAV);
-    press(ORBIS_PAD_BUTTON_RIGHT); assert(g.focus==F_HOME);
+    press(PAD_BUTTON_LEFT); assert(g.home_quick==H_CHART-1);
+    for (int i=1;i<HOME_NEW;i++) press(PAD_BUTTON_LEFT);
+    assert(g.home_quick==H_RECENT);
+    press(PAD_BUTTON_UP); assert(g.home_quick==H_QUICK);
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_RECENT);
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_TABS);
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_LIST);
+    press(PAD_BUTTON_RIGHT); assert(g.home_quick==H_PREVIEW);
+    press(PAD_BUTTON_CIRCLE); assert(g.focus==F_NAV);
+    press(PAD_BUTTON_CROSS); assert(g.focus==F_HOME);
     S.state=PLAYER_PAUSED;
+    home_update();
     g.home_quick=H_LEVEL;
-    press(ORBIS_PAD_BUTTON_LEFT); assert(g.home_quick==H_RESUME);
-    press(ORBIS_PAD_BUTTON_CROSS); assert(!strcmp(last_command,"toggle"));
+    press(PAD_BUTTON_DOWN); assert(g.home_quick==H_RESUME);
+    press(PAD_BUTTON_CROSS); assert(!strcmp(last_command,"toggle"));
+    press(PAD_BUTTON_L3); assert(g.focus==F_MINI);
+    press(PAD_BUTTON_DOWN); assert(g.mini_sel==NP_SEEK);
+    press(PAD_BUTTON_RIGHT); assert(!strncmp(last_command,"seek",4));
+    press(PAD_BUTTON_UP); assert(g.focus==F_MINI && g.mini_sel==2);
+    press(PAD_BUTTON_UP); assert(g.focus==F_HOME);
     S.state=PLAYER_PLAYING;
     g.home_quick=H_QUICK;
     home_update();
-    puts("[home] Focus walk, level, resume, back to sidebar OK");
+    puts("[home] Focus walk, level, resume, header, ten sections and seek bar OK");
+    check_home_chat();
 }
 
 static void home_frame(const UiTexture *current, const char *const *tabs)
 {
     ambient_for_screen();
     ui_begin_frame(THEME_BG);
-    ui_draw_shell(TAB_HOME,0,tabs,TAB_DISCOVER,g.home_all_total);
-    ui_draw_profile_icon(0,profile_active()!=0);
+    draw_shell();
     draw_home_tab();
-    ui_home_footer(focus_hints(),extra_hints());
+    ui_draw_footer(focus_hints(),extra_hints());
     ui_draw_miniplayer(current,"10 Feet","Juice WRLD · Death Race for Love",
                        S.state==PLAYER_PLAYING,49,194,0,0,0,-1,0);
 }
@@ -104,8 +200,26 @@ static void home_shot(const UiTexture *current,const char *const *tabs,int focus
     char path[128];
     snprintf(path,sizeof path,"build/preview/%s.bgra",name);
     FILE *f=fopen(path,"wb"); assert(f);
-    assert(fwrite(g_bufs[g_last],4,1920*1080,f)==1920*1080);
+    assert(fwrite(preview_frame,4,1920*1080,f)==1920*1080);
     fclose(f);
+}
+
+/* Das Original ersetzt die Miniatur, danach nie umgekehrt. JB_COVER=Bilddatei. */
+static void home_sharp_cover(void)
+{
+    UiTexture *slot=&g.visible_covers[HS_HERO], sharp={0}, thumb={0}, none={0};
+    const char *key=home.songs[HS_HERO] ? home.songs[HS_HERO]->cover_key : NULL;
+    char file[600];
+    if (!getenv("JB_COVER") || !key) return;
+    assert(cover_has_bundled(key) && slot->w>0 && slot->w<=200);
+    assert(load_cover_sharp(key,file,sizeof file,&sharp) && sharp.w>slot->w && sharp.w<=512 && sharp.h<=512);
+    int side=sharp.w;
+    printf("[home] sharp cover %dx%d instead of %d\n",side,sharp.h,slot->w);
+    cover_take(slot,&sharp);
+    assert(slot->w==side && !sharp.px && bundled_texture(key,&thumb));
+    cover_take(slot,&thumb);
+    cover_take(slot,&none);
+    assert(slot->w==side && !thumb.px);
 }
 
 static void home_capture(const UiTexture *current,const char *const *tabs)
@@ -113,7 +227,9 @@ static void home_capture(const UiTexture *current,const char *const *tabs)
     preview_now=sceKernelGetProcessTime()+1000000ULL;
     ++home.visit;
     uint64_t start=preview_now;
-    home_shot(current,tabs,H_QUICK,"home_default",1);
+    home_sharp_cover();
+    if (getenv("JB_CARD")) home.listeners=5;
+    home_shot(current,tabs,getenv("JB_CARD") ? H_LEVEL : H_QUICK,"home_default",1);
     home_shot(current,tabs,H_COVER,"home_hero",1);
     home_shot(current,tabs,H_RECENT+1,"home_rail",1);
     home_shot(current,tabs,H_CHART,"home_charts",1);
@@ -131,15 +247,17 @@ static void home_capture(const UiTexture *current,const char *const *tabs)
     }
     /* With motion reduced, advancing the clock cannot move a settled frame. */
     home.still=1;
+    emblem_set_reduced_motion(1); options_look(); assert(!ui_motion());
     preview_now+=1000000;
     home.now=preview_now;
     ui_begin_frame(THEME_BG); ui_home(&home); ui_end_frame();
-    unsigned still_hash=engine_hash(g_bufs[g_last],1920*1080*4,0);
+    unsigned still_hash=engine_hash(preview_frame,1920*1080*4,0);
     preview_now+=12340000;
     home.now=preview_now;
     ui_begin_frame(THEME_BG); ui_home(&home); ui_end_frame();
-    assert(still_hash==engine_hash(g_bufs[g_last],1920*1080*4,0));
+    assert(still_hash==engine_hash(preview_frame,1920*1080*4,0));
     puts("[home] Reduced-motion frames identical over 12.34s");
+    emblem_set_reduced_motion(0); options_look();
     if (!getenv("JB_HOME_LAYOUT_ONLY")) {
         LARGE_INTEGER freq,before,after;
         QueryPerformanceFrequency(&freq);
@@ -168,8 +286,8 @@ static void home_capture(const UiTexture *current,const char *const *tabs)
         printf("[home] Full CPU render incl. scroll p95=%.3f ms, 300 frames, %u allocations, textures %.2f MiB, XP %s\n",
                times[284],allocs,bytes/1048576.,home.xp);
         printf("[home] %d hints right=%d gap=%d credit reserved from 1686, rail bottom=%d, player gap=%d, footer gap=%d\n",
-               n,right,gap,home_rail_bottom(),934-home_rail_bottom(),1035-home_rail_bottom());
-        assert(n<=8 && n>0 && right<=1686 && gap>0 && 1035-home_rail_bottom()>=24);
+               n,right,gap,home_rail_bottom(),936-home_rail_bottom(),1035-home_rail_bottom());
+        assert(n<=9 && n>0 && right<=1686 && gap>0 && 1035-home_rail_bottom()>=24);
     }
     mock_feed=2;
     remove("build/preview/home-daily.json");

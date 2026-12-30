@@ -36,11 +36,11 @@ static void check_party(void)
     set_tab(TAB_EXTRAS,0);
     g.focus = F_EXTRAS;
     extras_select(EXTRA_PARTY);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(listening && extras_active() == EXTRA_PARTY && frame_signature() != frame_signature());
-    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(PAD_BUTTON_CIRCLE);
     assert(!listening && !*party_key && !extras_active());
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(listening);
     /* Full 33x33 straight matrix independently decoded with OpenCV
      * QRCodeDetector for http:// TEST_HOST / TEST_KEY, v4-L mask 0. */

@@ -13,6 +13,7 @@ int tracker_input(unsigned pressed, unsigned repeat);
 int tracker_audio_index(const ApiTrack *tracks, int count);
 const char *tracker_song_id(void);
 unsigned tracker_revision(void);
+int tracker_loading(void);
 int tracker_cover_paths(char paths[][128], const char **out);
 void tracker_draw(int focused, int playable, const UiTexture *covers);
 

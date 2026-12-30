@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include "music_api.h"
 #include <pthread.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -17,6 +17,12 @@ static int s_started;
 static int s_done;
 static time_t s_poll_after, s_last_good;
 static RadioInfo s_info;
+
+static int js_count(const char *object, const char *end, const char *name)
+{
+    const char *p = object ? js_field(object, end, name) : NULL;
+    return p && *p >= '0' && *p <= '9' ? (int)strtol(p, NULL, 10) : 0;
+}
 
 int radio_parse(const char *json, size_t length, RadioInfo *info)
 {
@@ -69,6 +75,37 @@ int radio_parse(const char *json, size_t length, RadioInfo *info)
             }
         }
     }
+    char text[96] = "";
+    const char *state = js_field(root, end, "state");
+    if (state && js_string(state, end, text, sizeof(text))) info->talking = !strcmp(text, "dj_talking");
+    const char *dj = js_field(root, end, "dj_line");           /* "On · every 3-4 songs · ~2 until DJ" */
+    if (dj && js_string(dj, end, text, sizeof(text))) {
+        const char *about = strchr(text, '~');
+        char *rest;
+        const long songs = about ? strtol(about+1, &rest, 10) : 0;
+        if (songs > 0 && songs < 100 && !strncmp(rest, " until DJ", 9)) info->dj_in = (int)songs;
+    }
+    /* Auf der Seite des Senders stimmen Hoerer ueber Ueberspringen und Wuensche ab. */
+    const char *vote = js_field(root, end, "vote");
+    const char *active = vote ? js_field(vote, end, "active") : NULL;
+    const char *kind = vote ? js_field(vote, end, "kind") : NULL;
+    if (active && end - active >= 4 && !strncmp(active, "true", 4) && kind && js_string(kind, end, text, sizeof(text)))
+        info->vote = !strcmp(text, "skip") ? VOTE_SKIP : !strcmp(text, "queue") ? VOTE_QUEUE : VOTE_NONE;
+    if (info->vote) {
+        info->vote_yes = js_count(vote, end, "yes");
+        info->vote_no = js_count(vote, end, "no");
+        info->vote_left = js_count(vote, end, "seconds_left");
+        info->vote_needed = js_count(vote, end, "votes_needed");
+        if (!info->vote_needed) info->vote_needed = 1;
+        const char *wish = js_field(vote, end, "track");
+        if (wish) js_text(wish, end, info->vote_track, sizeof(info->vote_track));
+    }
+    const char *total = js_field(root, end, "total_listeners");
+    if (total && *total >= '1' && *total <= '9') info->listeners = (int)strtol(total, NULL, 10);
+    const char *list = js_field(root, end, "queue_preview");
+    if (list && *list == '[')
+        for (const char *p = js_list_first(list, end); p && *p == '"' && info->queued < RADIO_PREVIEW; p = js_list_next(p, end))
+            if (js_text(p, end, info->queue[info->queued], sizeof(info->queue[0]))) info->queued++;
     if (next) {
         const char *id = js_field(next, end, "id");
         if (id) js_string(id, end, info->next_id, sizeof(info->next_id));
@@ -110,6 +147,7 @@ static void *poll_station(void *arg)
     return NULL;
 }
 
+/* active: 1 = alle 2 s fragen, 2 = nur alle 15 s, fuer die Zuhoererzahl auf der Startseite. */
 void radio_tick(int active, RadioInfo *out)
 {
     pthread_mutex_lock(&s_lock);
@@ -124,9 +162,10 @@ void radio_tick(int active, RadioInfo *out)
     }
 
     time_t now = time(NULL);
+    if (active == 1 && s_poll_after > now + 2) s_poll_after = now;
     if (active && !s_started && now >= s_poll_after) {
         s_started = kz_thread_start(&s_thread, poll_station, NULL, KZ_THREAD_STACK, 0) == 0;
-        s_poll_after = now + 2;
+        s_poll_after = now + (active == 2 ? 15 : 2);
         if (!s_started) kz_log("[radio] metadata thread could not start");
     }
 }
@@ -150,6 +189,11 @@ uint64_t radio_track_key(const char *identity)
     uint64_t key = 14695981039346656037ULL;
     for (; *identity; identity++) key = (key^(unsigned char)*identity)*1099511628211ULL;
     return key ? key : 1;
+}
+
+int radio_cover_key(const char *key)
+{
+    return !strncmp(key, "@radio:", 7) || !strncmp(key, "@id:", 4) || music_track_path(key);
 }
 
 void radio_history_load(void)
@@ -179,8 +223,7 @@ void radio_history_load(void)
         entry->subtitle[sizeof(entry->subtitle)-1] = 0;
         entry->cover[sizeof(entry->cover)-1] = 0;
         /* Cover keys in history are interpreted by the normal cover loader. */
-        if (strncmp(entry->cover, "@radio:", 7) && !music_track_path(entry->cover))
-            entry->cover[0] = 0;
+        if (!radio_cover_key(entry->cover)) entry->cover[0] = 0;
     }
 #endif
 }

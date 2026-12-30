@@ -5,7 +5,7 @@
 
 TITLE       := JuiceBox
 # Format N.NN: param.sfo APP_VER/VERSION verlangen NN.NN.
-VERSION     := 1.04
+VERSION     := 2.00
 TITLE_ID    := KZMU00001
 CONTENT_ID  := IV0000-KZMU00001_00-KAZUMUSIC0000000
 
@@ -21,7 +21,7 @@ TOOLCHAIN   := $(subst $(BACKSLASH),/,$(OO_PS4_TOOLCHAIN))
 ifeq ($(TOOLCHAIN),)
     $(error OO_PS4_TOOLCHAIN ist nicht gesetzt)
 endif
-GOLDHEN_SDK := third_party/GoldHEN_Plugins_SDK
+GOLDHEN_SDK := $(firstword $(wildcard third_party/GoldHEN_Plugins_SDK ../third_party/GoldHEN_Plugins_SDK))
 BGM_PRX     := kazumusic_bgm.prx
 SRCDIR      := src
 INCDIR      := include
@@ -106,7 +106,11 @@ eboot.bin: $(OBJS) Makefile
 	$(LD) $(OBJS) -o $(INTDIR)/kazumusic.elf $(LDFLAGS)
 	$(TOOLBIN)/create-fself$(EXE) -in=$(INTDIR)/kazumusic.elf -out=$(INTDIR)/kazumusic.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 
-$(INTDIR)/main.o $(INTDIR)/remote.o $(INTDIR)/net.o: Makefile
+$(INTDIR)/main.o $(INTDIR)/remote.o $(INTDIR)/net.o $(INTDIR)/update.o: Makefile
+
+# Nur die Zeichenroutinen: Befehle des PS4-Prozessors (Jaguar), am PC gemessen rund 10 % schneller
+$(INTDIR)/ui.o $(INTDIR)/theme.o $(INTDIR)/emoji.o: CFLAGS += -O3 -march=btver2
+$(INTDIR)/ui.o $(INTDIR)/theme.o $(INTDIR)/emoji.o: Makefile
 
 $(INTDIR)/%.o: $(SRCDIR)/%.c $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*.inc) | $(INTDIR)
 	$(CC) $(CFLAGS) -o $@ $<

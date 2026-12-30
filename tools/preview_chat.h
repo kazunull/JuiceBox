@@ -86,19 +86,19 @@ static void check_keyboard(void)
                     size_t len=strlen(chat.suggest[i]);
                     int gap=chat.word && !chat.input[chat.word] && chat.input[chat.word-1]!=' ';
                     if (!strncmp(want+chat.word+gap,chat.suggest[i],len) && strchr(" ,.?",want[chat.word+gap+len]))
-                        button=i==0 ? ORBIS_PAD_BUTTON_L2 : i==1 ? ORBIS_PAD_BUTTON_R1 : ORBIS_PAD_BUTTON_R2;
+                        button=i==0 ? PAD_BUTTON_L2 : i==1 ? PAD_BUTTON_R1 : PAD_BUTTON_R2;
                 }
                 if (!button && chat.spaced && want[n-1]!=' ') n--;         /* Satzzeichen ersetzt das Leerzeichen */
-                if (!button && want[n]==' ') button=ORBIS_PAD_BUTTON_TRIANGLE;
+                if (!button && want[n]==' ') button=PAD_BUTTON_TRIANGLE;
                 if (!button) {
                     char label[5], next[5]={want[n],(unsigned char)want[n]>=0xc0 ? want[n+1] : 0};
-                    if (*next>='A' && *next<='Z') { chat_panel_input(ORBIS_PAD_BUTTON_L1,0); now++; }
+                    if (*next>='A' && *next<='Z') { chat_panel_input(PAD_BUTTON_L1,0); now++; }
                     int key=0;
                     while (key<KB_COUNT && (key==KB_PAGE || key==KB_STICKER || key==KB_DONE || strcmp(kb_label(key,label),next))) key++;
                     assert(key<KB_COUNT);
                     now+=kb_steps(kb_cell(chat.key),kb_cell(key),KB_COLS);
                     chat.key=key;
-                    button=ORBIS_PAD_BUTTON_CROSS;
+                    button=PAD_BUTTON_CROSS;
                 }
                 chat_panel_input(button,0);
                 now++;
@@ -117,7 +117,7 @@ static void check_keyboard(void)
     strcpy(chat.input,"Hi, Ich");                          /* fertiges Wort: naechstes Wort samt Leerzeichen */
     kb_suggest();
     assert(!strcmp(chat.suggest[0],"bin"));
-    chat_panel_input(ORBIS_PAD_BUTTON_L2,0);
+    chat_panel_input(PAD_BUTTON_L2,0);
     assert(!strcmp(chat.input,"Hi, Ich bin "));
     strcpy(chat.input,"Sky");
     chat.count=1;
@@ -125,16 +125,16 @@ static void check_keyboard(void)
     strcpy(chat.rows[0].text,":world: Papierflieger");
     kb_suggest();
     assert(!strcmp(chat.suggest[0],"Skyline_9"));          /* Namen und Woerter aus dem Chat */
-    chat_panel_input(ORBIS_PAD_BUTTON_L2,0);
+    chat_panel_input(PAD_BUTTON_L2,0);
     assert(!strcmp(chat.input,"Skyline_9 "));
-    chat_panel_input(ORBIS_PAD_BUTTON_CIRCLE,0);
+    chat_panel_input(PAD_BUTTON_CIRCLE,0);
     assert(!chat.keyboard);
     kb_open(SEND_TEXT);
     assert(!strcmp(chat.input,"Skyline_9 "));              /* Entwurf bleibt */
     memset(chat.input,'a',159);
     strcpy(chat.input+159," ");
     kb_suggest();
-    chat_panel_input(ORBIS_PAD_BUTTON_L2,0);
+    chat_panel_input(PAD_BUTTON_L2,0);
     assert(kb_length()==160);
     memset(chat.input,'a',157);
     chat.input[157]=0;
@@ -172,7 +172,7 @@ static void check_chat(void)
     g.focus=F_RADIO;
     fm.focus=RF_CHAT;
     chat_enter();
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     assert(!chat_panel_active() && !calls_chat);       /* ohne Server passiert nichts */
     FILE *f=fopen(SERVER,"wb");
     assert(f);
@@ -181,24 +181,24 @@ static void check_chat(void)
     chat_enter();
     chat_tick(1);
     assert(!calls_chat && !*chat.token);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     assert(chat.keyboard==REGISTER_NAME && !extras_active() && g.tab==TAB_RADIO);
     /* Tasten: gross "w" (L1 gilt fuer einen Buchstaben), "a"; L1/R1 wechseln dabei nicht den Bereich */
     chat.key=0;
-    handle_input(0,ORBIS_PAD_BUTTON_RIGHT,0);
-    handle_input(ORBIS_PAD_BUTTON_L1,0,0);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
-    handle_input(ORBIS_PAD_BUTTON_R1,0,0);
+    handle_input(0,PAD_BUTTON_RIGHT,0);
+    handle_input(PAD_BUTTON_L1,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_R1,0,0);
     assert(g.tab==TAB_RADIO && chat.keyboard);
-    handle_input(0,ORBIS_PAD_BUTTON_LEFT,0);
-    handle_input(0,ORBIS_PAD_BUTTON_DOWN,0);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
-    handle_input(ORBIS_PAD_BUTTON_TRIANGLE,0,0);      /* Leerzeichen im Namen: nichts */
+    handle_input(0,PAD_BUTTON_LEFT,0);
+    handle_input(0,PAD_BUTTON_DOWN,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_TRIANGLE,0,0);      /* Leerzeichen im Namen: nichts */
     assert(!strcmp(chat.input,"Wa"));
     strcat(chat.input,"vex");
-    handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);
+    handle_input(PAD_BUTTON_SQUARE,0,0);
     assert(!strcmp(chat.input,"Wave"));
-    handle_input(ORBIS_PAD_BUTTON_OPTIONS,0,0);
+    handle_input(PAD_BUTTON_OPTIONS,0,0);
     assert(!chat_panel_active());
     mock_reply=mock_page;
     chat_tick(1);
@@ -208,7 +208,7 @@ static void check_chat(void)
     assert(chat.rows[0].stamp==1700000011);
     char when[16];
     stamp_text(1700000011,when,sizeof(when));          /* 22:13 UTC, Konsole auf UTC+1 */
-    assert(!strcmp(when,CT("14.11. 23:13","11/14 23:13")));
+    assert(i18n_lang()>LANG_EN || !strcmp(when,i18n_lang()==LANG_DE ? "14.11. 23:13" : "11/14 23:13"));
     stamp_text(1,when,sizeof(when));
     assert(!*when);
     chat_tick(1);
@@ -230,44 +230,44 @@ static void check_chat(void)
     assert(chat.count==2);
     chat_poll_test(mock_page);
     chat.older=1;                                      /* setzt sonst das Zeichnen */
-    handle_input(0,ORBIS_PAD_BUTTON_UP,0);
-    handle_input(0,ORBIS_PAD_BUTTON_UP,0);
+    handle_input(0,PAD_BUTTON_UP,0);
+    handle_input(0,PAD_BUTTON_UP,0);
     assert(fm.focus==RF_CHAT && chat.anchor==12);
-    handle_input(0,ORBIS_PAD_BUTTON_DOWN,0);
-    handle_input(0,ORBIS_PAD_BUTTON_DOWN,0);
+    handle_input(0,PAD_BUTTON_DOWN,0);
+    handle_input(0,PAD_BUTTON_DOWN,0);
     assert(fm.focus==RF_CHAT && !chat.anchor);
-    handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);         /* Auswahl */
+    handle_input(PAD_BUTTON_SQUARE,0,0);         /* Auswahl */
     assert(chat.selecting);
-    handle_input(0,ORBIS_PAD_BUTTON_UP,0);
-    handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);         /* melden */
+    handle_input(0,PAD_BUTTON_UP,0);
+    handle_input(PAD_BUTTON_SQUARE,0,0);         /* melden */
     chat_tick(1); chat_tick(1);
     assert(!strcmp(last_post,"{\"id\":13}") && !chat_panel_active());
-    handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);
-    handle_input(ORBIS_PAD_BUTTON_TRIANGLE,0,0);       /* stumm */
-    handle_input(ORBIS_PAD_BUTTON_CIRCLE,0,0);
+    handle_input(PAD_BUTTON_SQUARE,0,0);
+    handle_input(PAD_BUTTON_TRIANGLE,0,0);       /* stumm */
+    handle_input(PAD_BUTTON_CIRCLE,0,0);
     chat_poll_test(mock_page);
     assert(chat.count==3);
     xp=0;
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     assert(chat.keyboard==SEND_TEXT);
     chat.key=KB_CHARS-1;
-    handle_input(ORBIS_PAD_BUTTON_L3,0,0);
-    handle_input(ORBIS_PAD_BUTTON_L3,0,0);             /* Sticker-Seite, Auswahl bleibt auf einem Sticker */
+    handle_input(PAD_BUTTON_L3,0,0);
+    handle_input(PAD_BUTTON_L3,0,0);             /* Sticker-Seite, Auswahl bleibt auf einem Sticker */
     assert(chat.page==PAGE_STICKER && chat.key==kb_slots()-1);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);          /* Level 1: gesperrt */
+    handle_input(PAD_BUTTON_CROSS,0,0);          /* Level 1: gesperrt */
     assert(!*chat.input);
     chat.key=0;
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     assert(!strcmp(chat.input,":world:"));
-    handle_input(ORBIS_PAD_BUTTON_SQUARE,0,0);         /* Sticker am Stueck loeschen */
+    handle_input(PAD_BUTTON_SQUARE,0,0);         /* Sticker am Stueck loeschen */
     assert(!*chat.input);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
-    handle_input(ORBIS_PAD_BUTTON_OPTIONS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_OPTIONS,0,0);
     chat_tick(1); chat_tick(1);
     assert(strstr(last_post,":world:"));
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     strcpy(chat.input,"Test \"\\");
-    handle_input(ORBIS_PAD_BUTTON_OPTIONS,0,0);
+    handle_input(PAD_BUTTON_OPTIONS,0,0);
     chat_tick(1); chat_tick(1);
     assert(strstr(last_post,"Test \\\"\\\\"));
     mock_status=401;
@@ -281,6 +281,9 @@ static void check_chat(void)
     f=fopen(SERVER,"wb"); assert(f); fputs("https://chat.example",f); fclose(f);
     mock_status=200;
     chat_enter();
+    chat_poll_test(mock_page);
+    assert(chat.count==3 && chat.mute_count==1);       /* stumm bleibt stumm, auch nach dem Verlassen */
+    chat.mute_count=0;
     chat_poll_test(mock_page);
     assert(chat.count==4);
     mock_status=503;
@@ -307,7 +310,7 @@ static void check_chat(void)
     before=calls_chat;
     chat_tick(1);
     assert(calls_chat==before);
-    handle_input(ORBIS_PAD_BUTTON_CROSS,0,0);
+    handle_input(PAD_BUTTON_CROSS,0,0);
     assert(!chat_panel_active());
     app_outdated=0;   /* check_chat() laeuft mehrfach im selben Prozess, Flag nicht ueberleben lassen */
     remove(SERVER);

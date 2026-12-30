@@ -27,6 +27,9 @@ void player_resume(void);
 void player_stop(void);
 void player_seek(double seconds);
 void player_set_volume(int vol);
+/* Weicher Uebergang in Sekunden, 0 = aus. player_take_finished meldet das Ende dann entsprechend frueher. */
+void player_set_fade(int seconds);
+void player_keep_tail(void);            /* das naechste player_play blendet ueber */
 void player_shutdown(void);
 PlayerState player_get_state(void);
 void player_get_progress(double *pos, double *dur);
@@ -43,7 +46,6 @@ void player_get_path(char *out, int out_size);
 /* Vor player_init: zweiter Benutzer fuer sceAudioOutOpen, falls der erste scheitert. */
 void player_set_alt_user(int user_id);
 int  player_get_port(void);
-void player_check_route(int background);
 /* Letzte Fehlermeldung oder Statuszeile ("Puffern...", "HTTP 404", ...). */
 void player_get_status(char *out, int out_size);
 int player_lag_ms(void);

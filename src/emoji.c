@@ -6,8 +6,7 @@
 #define STBTT_STATIC
 #include <stb/stb_truetype.h>
 #include <math.h>
-#include <orbis/Pad.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "ui.h"
 #include "theme.h"
 #include "level.h"
@@ -15,7 +14,7 @@
 #include "log.h"
 #include "emblem_layout.h"
 
-#define ACCENT 0x4BE09BFFu   /* Vorgabe fuer das aktuelle Level */
+#define ACCENT THEME_ACCENT   /* Vorgabe fuer das aktuelle Level */
 #define LABEL_INK 0x0B0B0FFFu
 #define BADGE_SIZE 116.f     /* logisch = 174 Geraetepixel, so wie exportiert */
 
@@ -24,9 +23,9 @@
 #define BADGE_FONT "assets/fonts/figtree-600.ttf"
 #define REDUCED_FILE "build/preview/reduced_motion.txt"
 #else
-#define ART "/app0/assets/images/"
-#define BADGE_FONT "/app0/assets/fonts/figtree-600.ttf"
-#define REDUCED_FILE "/data/juicebox/reduced_motion.txt"
+#define ART JB_APP_DIR "/assets/images/"
+#define BADGE_FONT JB_APP_DIR "/assets/fonts/figtree-600.ttf"
+#define REDUCED_FILE JB_DATA_DIR "/reduced_motion.txt"
 #endif
 
 /* Nach Level sortiert: die Auswahl im Chat endet beim ersten gesperrten. */
@@ -269,7 +268,7 @@ static void current_marker(float x, float y, float size)
     float left = x + size*.11f - 4, top = y + size*.09f - 6, w = size*.78f + 8, h = size*.84f + 12;
     ui_glow(x + size/2, y + size/2, size*.72f, (ACCENT & 0xFFFFFF00u) | 31);
     ui_round_outline(left, top, w, h, 18, 2, ACCENT);
-    const char *word = i18n_lang() == LANG_DE ? "AKTUELL" : "CURRENT";
+    const char *word = KZ_TR("AKTUELL", "CURRENT");
     float pw = ui_text_width(word, 11) + 16;
     ui_round_rect(x + size/2 - pw/2, top - 10, pw, 17, 8, ACCENT);
     bold_centered(word, x + size/2, top - 8, 11, LABEL_INK);
@@ -311,14 +310,16 @@ static void save_reduced(void)
     if (!ok) kz_log("[emblem] reducedMotion not saved");
 }
 
+void emblem_set_reduced_motion(int on) { reduced = !!on; save_reduced(); }
+
 void emblems_input(uint32_t pressed, uint32_t repeat)
 {
     if (selected < 0) selected = badge_index(level_current());
-    if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) { reduced = !emblem_reduced_motion(); save_reduced(); }
+    if (pressed & PAD_BUTTON_TRIANGLE) emblem_set_reduced_motion(!emblem_reduced_motion());
     int col = selected < BADGES ? selected : (selected - BADGES) % 9;
     int row = selected < BADGES ? 0 : 1 + (selected - BADGES)/9;
-    col += !!(repeat & ORBIS_PAD_BUTTON_RIGHT) - !!(repeat & ORBIS_PAD_BUTTON_LEFT);
-    row += !!(repeat & ORBIS_PAD_BUTTON_DOWN) - !!(repeat & ORBIS_PAD_BUTTON_UP);
+    col += !!(repeat & PAD_BUTTON_RIGHT) - !!(repeat & PAD_BUTTON_LEFT);
+    row += !!(repeat & PAD_BUTTON_DOWN) - !!(repeat & PAD_BUTTON_UP);
     row = row < 0 ? 0 : row > 2 ? 2 : row;
     int width = row ? 9 : BADGES;
     col = col < 0 ? 0 : col >= width ? width-1 : col;
@@ -342,7 +343,7 @@ void emoji_overview(void)
     if (selected < 0) selected = badge_index(level);
     ui_text(T(S_LEVEL), 64, 36, 36, THEME_TEXT, 560);
     level_bar(700, 36, 516, 1);
-    ui_text(i18n_lang() == LANG_DE ? "ABZEICHEN" : "BADGES", 64, 94, 17, THEME_BRAND, 300);
+    ui_text(KZ_TR("ABZEICHEN", "BADGES"), 64, 94, 17, THEME_BRAND, 300);
     for (int i = 0; i < BADGES; i++) {
         float cx = 122 + 115*i, cy = 198, x = cx - BADGE_SIZE/2, y = cy - BADGE_SIZE/2;
         int open = level >= badge_levels[i], on = selected == i, mine = i == badge_index(level);
@@ -372,14 +373,12 @@ void emoji_overview(void)
         if (open) draw_art(e, cx, y+54, 80, on, on || BADGES + i == turn ? t : -1.f);
         else ui_emblem_dim(e, cx-40, y+14, .22f);
         ui_text_centered(emojis[i].code, cx, y+112, 16, open ? THEME_TEXT : THEME_TEXT_DIM);
-        snprintf(label, sizeof(label), "Level %d", emojis[i].level);
+        snprintf(label, sizeof(label), KZ_TR("Level %d", "Level %d"), emojis[i].level);
         ui_text_centered(label, cx, y+142, 15, open ? THEME_BRAND : THEME_TEXT_FAINT);
     }
-    ui_draw_footer(i18n_lang() == LANG_DE
-        ? (emblem_reduced_motion() ? "Steuerkreuz  Auswählen     Dreieck  Bewegung einschalten     O  Zurück"
-                                   : "Steuerkreuz  Auswählen     Dreieck  Bewegung reduzieren     O  Zurück")
-        : (emblem_reduced_motion() ? "D-pad  Select     Triangle  Enable motion     O  Back"
-                                   : "D-pad  Select     Triangle  Reduce motion     O  Back"), "");
+    ui_draw_footer(emblem_reduced_motion()
+        ? KZ_TR("Steuerkreuz  Auswählen     Dreieck  Bewegung einschalten     O  Zurück", "D-pad  Select     Triangle  Enable motion     O  Back")
+        : KZ_TR("Steuerkreuz  Auswählen     Dreieck  Bewegung reduzieren     O  Zurück", "D-pad  Select     Triangle  Reduce motion     O  Back"), "");
 }
 
 void emoji_unlocks(int previous)

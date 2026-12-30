@@ -10,6 +10,7 @@ void discover_poll(void);
 void discover_shutdown(void);
 int discover_input(unsigned pressed, unsigned repeat);
 unsigned discover_revision(void);
+int discover_loading(void);
 const char *discover_profile_song(char *title, size_t size);
 void discover_draw(int focused);
 

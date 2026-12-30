@@ -51,7 +51,7 @@ static void cards_open_page(void)
 {
     set_tab(TAB_EXTRAS, 0);
     extras_select(EXTRA_CARDS);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(cards_active() && frame_signature() != frame_signature());
     cards_settle();
 }
@@ -116,9 +116,9 @@ static void check_cards(int mode)
     cards_open_page();                                      /* kein Server eingerichtet */
     assert(cards.error == CARDS_NO_SERVER && !cards.loaded && card_art.ready);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards_active() && !cards_mock.calls);
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(!cards_active() && g.tab == TAB_EXTRAS);
     { FILE *f = fopen(SERVER, "wb"); assert(f); fputs("https://chat.example", f); fclose(f); }
     chat_enter();
@@ -126,7 +126,7 @@ static void check_cards(int mode)
     cards_open_page();                                      /* ohne Namen: X fuehrt zur Anmeldung */
     assert(cards.error == CARDS_NO_ACCOUNT);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(!cards_active() && g.tab == TAB_RADIO);
     char token[65];
     memset(token, 'c', 64);
@@ -138,117 +138,117 @@ static void check_cards(int mode)
         cards_open_page();
         assert(!cards.loaded && cards.error == (codes[i] ? codes[i] : CARDS_OFFLINE));
         cards_render();
-        cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+        cards_press(PAD_BUTTON_CIRCLE);
     }
     cards_mock.status = 200;
     snprintf(cards_page_now, 100, "%s", cards_page_text);   /* kaputte Antwort */
     cards_open_page();
     assert(!cards.loaded && cards.error == CARDS_OFFLINE);
     strcpy(cards_page_now, cards_page_text);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.loaded && !cards.error && cards_summary().packs == 4 && cards_summary().owned == cards.page.owned);
     cards_load_covers();
     cards_render();
 
     /* Album: Raender, Stufen, letzte Reihe */
-    cards_press(ORBIS_PAD_BUTTON_LEFT); cards_press(ORBIS_PAD_BUTTON_UP);
+    cards_press(PAD_BUTTON_LEFT); cards_press(PAD_BUTTON_UP);
     assert(cards.selected == 1 && !cards.top);
-    cards_press(ORBIS_PAD_BUTTON_L1);
+    cards_press(PAD_BUTTON_L1);
     assert(cards.selected == 1);
     const int starts[] = {161, 251, 291, 291};
     for (int i = 0; i < 4; i++) {
-        cards_press(ORBIS_PAD_BUTTON_R1);
+        cards_press(PAD_BUTTON_R1);
         assert(cards.selected == starts[i] && (cards.selected-1)/7 >= cards.top && (cards.selected-1)/7 < cards.top+3);
         cards_load_covers();
         cards_render();
     }
-    for (int i = 0; i < 5; i++) cards_press(ORBIS_PAD_BUTTON_DOWN);
+    for (int i = 0; i < 5; i++) cards_press(PAD_BUTTON_DOWN);
     assert(cards.selected == 298 && cards.top == 40);
     cards_select(293);
-    cards_press(ORBIS_PAD_BUTTON_RIGHT);
-    cards_press(ORBIS_PAD_BUTTON_DOWN);
+    cards_press(PAD_BUTTON_RIGHT);
+    cards_press(PAD_BUTTON_DOWN);
     assert(cards.selected == 300);
-    cards_press(ORBIS_PAD_BUTTON_L1);
+    cards_press(PAD_BUTTON_L1);
     assert(cards.selected == 291);
-    cards_press(ORBIS_PAD_BUTTON_L1);
+    cards_press(PAD_BUTTON_L1);
     assert(cards.selected == 251);
 
     /* Eigene Karte: abspielen und Lieblingskarte */
     cards_select(1);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.view == CARDS_DETAIL);
     last_command[0] = 0;
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     int track = -1;
     assert(sscanf(last_command, "play %d", &track) == 1 && !strcmp(g_tracks[track].vault_id, cards.song[0].id) && cards_active());
-    cards_press(ORBIS_PAD_BUTTON_DOWN);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_DOWN);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.page.favorite == 1);
     int calls = cards_mock.calls;
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards_mock.calls == calls);
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(cards.view == CARDS_ALBUM);
     /* Fehlende Karte: Rueckfrage, Preis, zu wenig Punkte */
     cards_select(4);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.confirm && cards_mock.calls == calls);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(!cards.confirm && cards.view == CARDS_DETAIL);
     int owned = cards.page.owned;
-    cards_press(ORBIS_PAD_BUTTON_CROSS); cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS); cards_press(PAD_BUTTON_CROSS);
     assert(cards.page.serial[3] == 0 && cards.page.owned == owned+1 && cards.page.shards == 13 && !strcmp(cards_mock.last, "/cards/craft {\"card\":4}"));
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     cards_select(300);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     calls = cards_mock.calls;
-    cards_press(ORBIS_PAD_BUTTON_CROSS); cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS); cards_press(PAD_BUTTON_CROSS);
     assert(!cards.confirm && cards_mock.calls == calls);
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
-    cards_press(ORBIS_PAD_BUTTON_TRIANGLE);
+    cards_press(PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_TRIANGLE);
     assert(cards.view == CARDS_HELP);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
 
     /* Pack: verlorene Antwort, Animation, einzeln aufdecken */
-    cards_press(ORBIS_PAD_BUTTON_SQUARE);
+    cards_press(PAD_BUTTON_SQUARE);
     assert(cards.view == CARDS_PACK && !cards.opened);
     cards_mock.lost = 1;
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(!cards.opened && cards.error == CARDS_OFFLINE && cards.page.pack_count == 4);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.opened && !cards.error && cards_mock.opens == 2 && cards.page.pack_count == 3 && !strncmp(cards.page.packs[0], "cup:", 4));
     assert(!strcmp(cards_mock.last, "/cards/open {\"source\":\"day:2026-12-23\"}"));
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(!cards.revealed);                                /* waehrend das Pack reisst */
     for (int i = 0; i < 8; i++) { test_elapsed += 160000; cards_render(); }
     cards_load_covers();
     for (int i = 0; i < 3; i++) {
-        cards_press(ORBIS_PAD_BUTTON_CROSS);
+        cards_press(PAD_BUTTON_CROSS);
         assert(cards.revealed == i+1);
         for (int k = 0; k < 6; k++) { test_elapsed += 90000; cards_render(); }
     }
     assert(cards.page.serial[290] == cards.drawn[2].serial && cards.drawn[2].serial == 1);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);                    /* naechstes Pack */
+    cards_press(PAD_BUTTON_CROSS);                    /* naechstes Pack */
     assert(cards.view == CARDS_PACK && !cards.opened);
     cards_mock.status = 409;                                /* Tag vorbei: Stand neu holen */
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     cards_poll(0);
     cards_mock.status = 200;
     cards_settle();
     assert(!cards.opened && !cards.error && cards.page.pack_count == 4 && !strncmp(cards_mock.last, "/cards {", 8));
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);                   /* ueberspringen */
+    cards_press(PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CIRCLE);                   /* ueberspringen */
     assert(cards.opened && cards.revealed == 3);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(cards.view == CARDS_ALBUM && cards.page.pack_count == 4);
     /* App geht waehrend des Oeffnens in den Hintergrund: Karten zaehlen, die Seite ist sauber */
-    cards_press(ORBIS_PAD_BUTTON_SQUARE);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_SQUARE);
+    press(PAD_BUTTON_CROSS);
     leave_modes();
     cards_settle();
     assert(!cards_active() && cards.page.pack_count == 3);
@@ -270,16 +270,16 @@ static void check_cards(int mode)
     /* Eigener Menuepunkt: gleich zur Pack-Seite, O fuehrt zurueck ins Menue und holt den Stand */
     set_tab(TAB_EXTRAS, 0);
     extras_select(EXTRA_PACKS);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     cards_render();
     cards_settle();
     assert(cards_active() && cards.view == CARDS_PACK && cards.page.pack_count == 4);
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(cards.opened);
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(cards_active() && cards.revealed == 3);
     calls = cards_mock.calls;
-    cards_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cards_press(PAD_BUTTON_CIRCLE);
     assert(!cards_active() && !cards.opened && g.tab == TAB_EXTRAS && g.focus == F_EXTRAS && extras_selection() == EXTRA_PACKS);
     cards_settle();
     assert(cards_mock.calls == calls+1);
@@ -291,9 +291,9 @@ static void check_cards(int mode)
     card_song("gibt-es-nicht", &cards.song[0]);
     cards_select(1);
     cards_render();
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     last_command[0] = 0;
-    cards_press(ORBIS_PAD_BUTTON_CROSS);
+    cards_press(PAD_BUTTON_CROSS);
     assert(!*last_command && g.toast_frames);
     g.toast_frames = 0;
     memset(cards.song, 0, sizeof(cards.song));
@@ -311,7 +311,7 @@ static void check_cards(int mode)
     if (mode == 28) cards.view = CARDS_PACK;
     if (mode == 29) {
         cards.view = CARDS_PACK;
-        cards_press(ORBIS_PAD_BUTTON_CROSS);
+        cards_press(PAD_BUTTON_CROSS);
         test_elapsed += 2000000;
         if (getenv("JB_CARDS_T")) test_elapsed += (uint64_t)atoi(getenv("JB_CARDS_T"))-2000000;
         else cards.revealed = getenv("JB_CARD") ? number : 2;

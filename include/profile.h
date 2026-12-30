@@ -19,6 +19,7 @@ typedef struct {
 
 /* List 0 is Favorites. Other IDs are the physical playlist index + 1. */
 int profile_load(const char *file);
+const char *profile_file(void);
 unsigned profile_active(void);
 unsigned profile_count(void);
 const char *profile_name(unsigned id);

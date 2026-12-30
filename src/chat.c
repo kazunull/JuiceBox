@@ -1,10 +1,9 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <orbis/Pad.h>
-#include <orbis/SystemService.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "chat.h"
 #include "chat_net.h"
 #include "cloud.h"
@@ -17,15 +16,16 @@
 #ifdef KZ_PREVIEW
 #define CHAT_DIR "build/preview/"
 #else
-#define CHAT_DIR "/data/juicebox/"
+#define CHAT_DIR JB_DATA_DIR "/"
 #endif
 #define ACCOUNT CHAT_DIR "chat_account.txt"
 #define SERVER CHAT_DIR "chat_server.txt"
-#define CT(de,en) (i18n_lang()==LANG_DE ? (de) : (en))
+#define SEEN CHAT_DIR "chat_seen.txt"
+#define CT(de,en) KZ_TR(de,en)
 
 typedef struct { long long id, stamp; int level; char name[17], text[641]; int crown; } ChatLine;
 enum ChatOp { IDLE, REGISTER_NAME, FETCH, SEND_TEXT, REPORT };
-static struct {
+static struct ChatState {
     char origin[272], token[65], muted[50][17];
     ChatLine rows[50];
     int count, selected, mute_count, keyboard;
@@ -50,6 +50,14 @@ static struct {
     ChatLine rows[50];
     int count, status;
 } job;
+/* Ueberlebt den Wechsel zwischen Radio und Startseite, chat selbst wird dabei geleert. */
+static struct {
+    ChatLine line;             /* neueste Nachricht, auf eine Zeile gekuerzt; id 0 = keine */
+    long long seen, stored;    /* im Radio gelesen bis hier; stored steht in der Datei, -1 = keine Datei, -2 = nicht geladen */
+    long long shown;           /* auf der Startseite gezeigt bis hier */
+    int unread, loaded;
+    int full, more;            /* full: Antwort mit den letzten 50, es koennen mehr sein; more: alle davon neu */
+} latest = {.stored=-2};
 static pthread_t chat_thread;
 static int running_chat, discard_chat, chat_done;
 static unsigned revision;
@@ -291,9 +299,38 @@ static void chat_notice(const char *msg)
     chat.notice_until=sceKernelGetProcessTime()+4500000;
 }
 
+/* Stummgeschaltete bleiben es, bis die App endet. */
+static void chat_clear(void)
+{
+    const int mutes=chat.mute_count;
+    memset(&chat,0,offsetof(struct ChatState,muted));
+    memset(chat.rows,0,sizeof(chat)-offsetof(struct ChatState,rows));
+    chat.mute_count=mutes;
+}
+
+static void latest_load(void)
+{
+    if (latest.stored>-2) return;
+    latest.stored=-1;
+    FILE *f=fopen(SEEN,"rb");
+    if (f && (fscanf(f,"%18lld",&latest.stored)!=1 || latest.stored<0)) latest.stored=-1;
+    if (f) fclose(f);
+    latest.seen=latest.shown=latest.stored;
+}
+
+static void latest_store(void)
+{
+    if (latest.seen<=latest.stored) return;
+    FILE *f=fopen(SEEN,"wb");
+    if (!f) return;
+    if (fprintf(f,"%lld\n",latest.seen)>0) latest.stored=latest.seen;
+    fclose(f);
+}
+
 void chat_enter(void)
 {
-    memset(&chat,0,sizeof(chat));
+    chat_clear();
+    latest_load();
     if (!cloud_origin(chat.origin,sizeof(chat.origin))) return;
     read_account(chat.origin,chat.token,1);
 }
@@ -312,7 +349,8 @@ int chat_preview(int back, const char **name, const char **text)
 void chat_leave(void)
 {
     if (running_chat) { discard_chat=1; net_chat_cancel(NET_CHAT); }
-    memset(&chat,0,sizeof(chat));
+    latest_store();
+    chat_clear();
 }
 
 void chat_shutdown(void)
@@ -334,12 +372,14 @@ static int chat_muted(const char *name)
     return 0;
 }
 
+static void latest_update(void);
 static void receive_chat(void)
 {
     revision++;
     if (job.status==401) {
         *chat.token=0;
         chat.count=chat.pending=0;
+        latest_update();
         chat.keyboard=0;
         chat_notice(CT("Zugang ungültig oder gesperrt.","Access invalid or banned."));
     } else if (job.status==200 || job.status==-1) {
@@ -358,6 +398,9 @@ static void receive_chat(void)
                 chat.rows[chat.count++]=job.rows[i];
             }
             if (chat.selected<0) chat.selected=chat.count ? chat.count-1 : 0;
+            latest.full=job.count==(int)(sizeof(job.rows)/sizeof(*job.rows));
+            if (latest.seen<0) latest.seen=latest.shown=job.count ? job.rows[job.count-1].id : 0;     /* erster Start: Altes gilt nicht als neu */
+            latest_update();
         } else {
             chat_notice(job.op==REPORT ? CT("Gemeldet","Reported") : CT("Gesendet","Sent"));
         }
@@ -371,7 +414,7 @@ static void receive_chat(void)
 
 static void compose_chat(const char *text);
 
-/* Eigene Bildschirmtastatur: die PS4-Tastatur liess sich hier nicht bedienen. */
+/* Eigene Bildschirmtastatur: die Systemtastatur liess sich hier nicht bedienen. */
 #include "chat_words.inc"
 
 enum { KB_COLS = 10, KB_CHARS = 30, KB_PAGE = KB_CHARS, KB_STICKER, KB_COMMA, KB_SPACE, KB_DOT, KB_ASK, KB_DONE, KB_COUNT };
@@ -610,17 +653,17 @@ static void kb_press(void)
 
 static void kb_input(uint32_t pressed, uint32_t repeat)
 {
-    int dx=!!(repeat&ORBIS_PAD_BUTTON_RIGHT)-!!(repeat&ORBIS_PAD_BUTTON_LEFT);
-    int dy=!!(repeat&ORBIS_PAD_BUTTON_DOWN)-!!(repeat&ORBIS_PAD_BUTTON_UP);
+    int dx=!!(repeat&PAD_BUTTON_RIGHT)-!!(repeat&PAD_BUTTON_LEFT);
+    int dy=!!(repeat&PAD_BUTTON_DOWN)-!!(repeat&PAD_BUTTON_UP);
     if (dx || dy) kb_move(dx,dy);
-    int pick=pressed&ORBIS_PAD_BUTTON_L2 ? 0 : pressed&ORBIS_PAD_BUTTON_R1 ? 1 : pressed&ORBIS_PAD_BUTTON_R2 ? 2 : -1;
-    if (pressed&ORBIS_PAD_BUTTON_OPTIONS) kb_done();
-    else if ((pressed|repeat)&ORBIS_PAD_BUTTON_SQUARE) kb_erase();
-    else if (pressed&ORBIS_PAD_BUTTON_TRIANGLE) { if (kb_allowed(KB_SPACE)) kb_type(" "); }
-    else if (pressed&ORBIS_PAD_BUTTON_L1) chat.shift=(chat.shift+1)%3;
-    else if (pressed&ORBIS_PAD_BUTTON_L3) kb_page((chat.page+1)%(chat.keyboard==REGISTER_NAME ? 2 : 3));
+    int pick=pressed&PAD_BUTTON_L2 ? 0 : pressed&PAD_BUTTON_R1 ? 1 : pressed&PAD_BUTTON_R2 ? 2 : -1;
+    if (pressed&PAD_BUTTON_OPTIONS) kb_done();
+    else if ((pressed|repeat)&PAD_BUTTON_SQUARE) kb_erase();
+    else if (pressed&PAD_BUTTON_TRIANGLE) { if (kb_allowed(KB_SPACE)) kb_type(" "); }
+    else if (pressed&PAD_BUTTON_L1) chat.shift=(chat.shift+1)%3;
+    else if (pressed&PAD_BUTTON_L3) kb_page((chat.page+1)%(chat.keyboard==REGISTER_NAME ? 2 : 3));
     else if (pick>=0) { kb_accept(pick); if (chat.shift==1) chat.shift=0; }
-    else if (pressed&ORBIS_PAD_BUTTON_CROSS) kb_press();
+    else if (pressed&PAD_BUTTON_CROSS) kb_press();
     else return;
     kb_suggest();
 }
@@ -660,7 +703,9 @@ void chat_tick(int open)
     }
     if (!open || !*chat.origin || app_outdated) return;
     uint64_t now=sceKernelGetProcessTime();
-    if (running_chat || (!chat.pending && (!*chat.token || now<chat.next))) return;
+    /* Startseite: nach 15 s wieder nachsehen, mit offener Karte nach 5 s, im Radio nach 2 s. */
+    const uint64_t longer=!chat.next ? 0 : open==CHAT_PEEK ? 13000000 : open==CHAT_CARD ? 3000000 : 0;
+    if (running_chat || (!chat.pending && (!*chat.token || now<chat.next+longer))) return;
     job.op=chat.pending ? chat.pending : FETCH;
     chat.pending=IDLE;
     if (job.op==FETCH) chat.next=now+2000000;
@@ -717,25 +762,26 @@ void chat_panel_open(int select)
 void chat_panel_input(uint32_t pressed, uint32_t repeat)
 {
     revision++;
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    if (pressed & PAD_BUTTON_CIRCLE) {
         chat.keyboard=chat.selecting=0;
         return;
     }
     if (chat.keyboard) { kb_input(pressed,repeat); return; }
     if (!chat.count || chat.pending) { chat.selecting=chat.count>0; return; }
-    int delta=!!(repeat&ORBIS_PAD_BUTTON_DOWN)-!!(repeat&ORBIS_PAD_BUTTON_UP);
+    int delta=!!(repeat&PAD_BUTTON_DOWN)-!!(repeat&PAD_BUTTON_UP);
     if (chat.selected+delta>=0 && chat.selected+delta<chat.count) chat.selected+=delta;
     ChatLine *m=&chat.rows[chat.selected];
-    if (pressed&ORBIS_PAD_BUTTON_TRIANGLE && chat.mute_count<50) {
+    if (pressed&PAD_BUTTON_TRIANGLE && chat.mute_count<50) {
         strcpy(chat.muted[chat.mute_count++],m->name);
         int k=0;
         for (int i=0;i<chat.count;i++)
             if (!chat_muted(chat.rows[i].name)) chat.rows[k++]=chat.rows[i];
         chat.count=k;
+        latest_update();
         chat.selected=k ? k-1 : 0;
         chat.selecting=k>0;
         chat_notice(CT("Stumm für diese Sitzung.","Muted for this session."));
-    } else if (pressed&ORBIS_PAD_BUTTON_SQUARE) {
+    } else if (pressed&PAD_BUTTON_SQUARE) {
         snprintf(chat.body,sizeof(chat.body),"{\"id\":%lld}",m->id);
         chat.pending=REPORT;
         chat.selecting=0;
@@ -792,11 +838,11 @@ static void stamp_text(long long stamp, char *out, size_t cap)
 {
     static int offset, known;
     *out=0;
-    if (stamp<1000000000) return;                 /* Server meldet Altbestand als 1 */
+    if (stamp<1000000000 || stamp>4102444800LL) return;                 /* Server meldet Altbestand als 1 */
     if (!known) {
         int zone=0, summer=0;                     /* Minuten zu UTC, Sommerzeit 0/1 */
-        int zr=sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_TIME_ZONE,&zone);
-        int sr=sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_SUMMERTIME,&summer);
+        int zr=sceSystemServiceParamGetInt(SYSTEM_PARAM_TIME_ZONE,&zone);
+        int sr=sceSystemServiceParamGetInt(SYSTEM_PARAM_SUMMERTIME,&summer);
         kz_log("[chat] time zone rc=0x%08X min=%d summer rc=0x%08X value=%d",(unsigned)zr,zone,(unsigned)sr,summer);
         if (!zr && zone>=-840 && zone<=840) offset=zone*60+(!sr && summer==1 ? 3600 : 0);
         known=1;
@@ -810,12 +856,12 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
 {
     const float in=11, iw=w-2*in;
     const int joined=*chat.origin && *chat.token;
-    ui_round_rect(x,y,w,h,8,0x0A0A0AFFu);
-    ui_round_outline(x,y,w,h,8,1,focused||chat_panel_active() ? THEME_ACCENT : 0x1C1C1CFFu);
-    ui_text("Live-Chat",x+in,y+8,15,THEME_TEXT,iw-70);
-    const char *status=!*chat.origin ? "Offline" : "Online";
+    ui_round_rect(x,y,w,h,8,THEME_PANEL);
+    ui_round_outline(x,y,w,h,8,1,focused||chat_panel_active() ? THEME_ACCENT : THEME_DIVIDER);
+    ui_text(KZ_TR("Live-Chat", "Live chat"),x+in,y+8,15,THEME_TEXT,iw-70);
+    const char *status=!*chat.origin ? KZ_TR("Offline", "Offline") : KZ_TR("Online", "Online");
     float pill=ui_text_width(status,10)+14;
-    ui_round_rect(x+w-in-pill,y+8,pill,16,8,0x1C1C1CFFu);
+    ui_round_rect(x+w-in-pill,y+8,pill,16,8,THEME_DIVIDER);
     ui_text_centered(status,x+w-in-pill/2,y+10,10,*chat.origin ? THEME_ACCENT : THEME_TEXT_DIM);
 
     const float top=y+30, bottom=y+h-40;
@@ -848,10 +894,10 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
             stamp_text(m->stamp,time_buf,sizeof(time_buf));
             if (*time_buf) snprintf(level,sizeof(level),"%s · LVL %d",time_buf,m->level);
             else snprintf(level,sizeof(level),"LVL %d",m->level);
-            float lw=ui_text_width(level,10);
-            float nw=ui_text(m->name,tx,ly,12,THEME_ACCENT,tw-lw-6-(m->crown ? 20 : 0));
+            float lw=ui_text_width(level,12);
+            float nw=ui_text(m->name,tx,ly-1,13,THEME_ACCENT,tw-lw-6-(m->crown ? 20 : 0));
             if (m->crown) emoji_crown(tx+nw+4,ly-1,15);
-            ui_text_right(level,x+w-in,ly+1,10,THEME_TEXT_DIM);
+            ui_text_right(level,x+w-in,ly,12,THEME_TEXT_DIM);
             draw_body(m,tx,tw,ly+16,1,13);
             ly-=5;
         }
@@ -868,8 +914,87 @@ void chat_panel_draw(float x, float y, float w, float h, int focused)
         chat.pending==REGISTER_NAME ? CT("Anmeldung läuft …","Signing in …") :
         !joined ? CT("X  Mitmachen","X  Join") :
         focused ? CT("X Schreiben · Viereck Auswahl","X Write · Square Select") : CT("Nachricht schreiben …","Write a message …");
-    ui_round_outline(x+in,iy,iw,27,8,1,focused ? THEME_ACCENT : 0x1C1C1CFFu);
+    ui_round_outline(x+in,iy,iw,27,8,1,focused ? THEME_ACCENT : THEME_DIVIDER);
     ui_text(action,x+in+9,iy+7,11,focused||chat.selecting ? THEME_TEXT : THEME_TEXT_DIM,iw-16);
+}
+
+enum { CARD_TEXT_W=494, CARD_TEXT_PX=17 };
+/* Auf eine Zeile kuerzen, ohne Zeichen oder Sticker zu zerteilen. */
+static void latest_cut(ChatLine *m)
+{
+    const float end=ui_text_width(" …",CARD_TEXT_PX);
+    float x=0;
+    size_t fit=0;
+    for (const char *p=m->text;*p;) {
+        const char *code=NULL;
+        if (*p==':')
+            for (int i=0;(code=emoji_code(i,m->level));i++) if (!strncmp(p,code,strlen(code))) break;
+        char glyph[5]={0};
+        int n=code ? (int)strlen(code) : scalar(p);
+        if (!n) { m->text[p-m->text]=0; return; }
+        if (!code) memcpy(glyph,p,n);
+        x+=code ? CARD_TEXT_PX+7 : ui_text_width(glyph,CARD_TEXT_PX);
+        if (x>CARD_TEXT_W) { snprintf(m->text+fit,sizeof(m->text)-fit," …"); return; }
+        p+=n;
+        if (x+end<=CARD_TEXT_W && (size_t)(p-m->text)+sizeof(" …")<=sizeof(m->text)) fit=p-m->text;
+    }
+}
+
+static void latest_update(void)
+{
+    latest.loaded=1;
+    latest.unread=latest.more=0;
+    if (!chat.count) { latest.line=(ChatLine){0}; return; }
+    const ChatLine *m=&chat.rows[chat.count-1];
+    for (int i=0;i<chat.count;i++) latest.unread+=chat.rows[i].id>latest.seen;
+    latest.more=latest.full && latest.unread==chat.count;
+    latest.line=*m;
+    latest_cut(&latest.line);
+}
+
+void chat_mark_read(void)
+{
+    if (!chat.count || chat.anchor || chat.selecting) return;
+    if (chat.rows[chat.count-1].id>latest.seen) latest.seen=latest.shown=chat.rows[chat.count-1].id;
+    latest.unread=0;
+    latest_store();            /* die Konsole beendet die App ohne Vorwarnung */
+}
+
+int chat_card_joined(void) { return *chat.token!=0; }
+int chat_card_news(void) { return *chat.token && !app_outdated && latest.line.id && latest.line.id>latest.shown; }
+
+void chat_card_draw(float x, float y, float w)
+{
+    const ChatLine *m=&latest.line;
+    const int failed=chat.notice && sceKernelGetProcessTime()<chat.notice_until;
+    if (*chat.origin && *chat.token && !app_outdated && m->id) {
+        if (m->id>latest.shown) latest.shown=m->id;
+        ui_text(CT("NEUESTE NACHRICHT","LATEST MESSAGE"),x,y,12,THEME_ACCENT,w);
+        badge_sized(m->level,x,y+22,48);
+        char level[32], when[16];
+        stamp_text(m->stamp,when,sizeof(when));
+        snprintf(level,sizeof(level),"%s%sLVL %d",when,*when ? " · " : "",m->level);
+        float lw=ui_text_width(level,13);
+        float nw=ui_text(m->name,x+61,y+22,18,THEME_ACCENT,w-61-lw-34);
+        if (m->crown) emoji_crown(x+61+nw+5,y+23,18);
+        ui_text_right(level,x+w,y+26,13,THEME_TEXT_DIM);
+        draw_body(m,x+61,CARD_TEXT_W+1,y+47,1,CARD_TEXT_PX);
+        if (latest.unread>1) {
+            char more[96];
+            snprintf(more,sizeof(more),CT("Weitere neue Nachrichten: %d%s","More new messages: %d%s"),latest.unread-1,
+                     latest.more ? "+" : "");
+            ui_text(more,x+61,y+75,13,THEME_TEXT_DIM,w-61);
+        }
+        return;
+    }
+    const char *line=!*chat.origin ? CT("Chat ist nicht eingerichtet.","Chat is not set up.") :
+        app_outdated ? CT("Update nötig, um am Live-Chat teilzunehmen.","Update required to join the live chat.") :
+        !*chat.token ? CT("Rede mit beim Radio","Chat along with the radio") :
+        latest.loaded ? CT("Noch ist es ruhig hier.","It is quiet here.") :
+        failed ? CT("Verbindung fehlgeschlagen. Neuer Versuch …","Connection failed. Retrying …") : CT("Lädt …","Loading …");
+    ui_text(line,x,y+26,20,THEME_TEXT,w);
+    if (*chat.origin && !*chat.token && !app_outdated)
+        ui_text(CT("Such dir im Radio einen Namen aus, dann siehst du hier die neueste Nachricht.","Pick a name in Radio to see the latest message here."),x,y+56,13,THEME_TEXT_DIM,w);
 }
 
 /* Tastatur unten; alles ausser dem Chatfenster rechts tritt dunkel zurueck. */
@@ -878,9 +1003,11 @@ void chat_overlay_draw(void)
     if (!chat.keyboard) return;
     const int name=chat.keyboard==REGISTER_NAME;
     const float left=262, width=696, top=name ? 398 : 348;
-    ui_rect(0,64,985,656,0x05080AC8u);
-    ui_rect(985,690,295,30,0x07090AFFu);          /* alte Fusszeile abdecken */
-    ui_round_rect(left-16,top,width+32,714-top,18,0x0C1113FFu);
+    ui_rect(0,UI_TOP+1,997,UI_H-UI_TOP-1,0x0F0B08D0u);      /* alles abdunkeln ausser dem Chatfenster */
+    ui_rect(997,UI_TOP+1,UI_W-997,137-UI_TOP-1,0x0F0B08D0u);
+    ui_rect(1259,137,UI_W-1259,483,0x0F0B08D0u);
+    ui_rect(997,620,UI_W-997,UI_H-620,0x0F0B08D0u);
+    ui_round_rect(left-16,top,width+32,714-top,18,0x241D17FFu);
     ui_round_outline(left-16,top,width+32,714-top,18,1,THEME_DIVIDER);
 
     /* Eingabe mit Stickern als Bild; lange Texte zeigen nur das Ende. */

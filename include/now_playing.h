@@ -4,7 +4,7 @@
 #include "api.h"
 #include "ui.h"
 
-enum { NP_LIMIT=600, NP_WORDS=8192, NP_MINI=9, NP_COVER=10, NP_HEART, NP_CLOSE };
+enum { NP_LIMIT=600, NP_WORDS=8192, NP_MINI=9, NP_COVER=10, NP_HEART, NP_CLOSE, NP_SEEK };
 typedef struct {
     int start;
     unsigned short from, to; /* UTF-8 byte range within the original line */

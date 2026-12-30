@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $cflags = @('--target=x86_64-pc-freebsd12-elf','-fPIC','-funwind-tables','-c','-std=gnu11','-O2','-Wall',
             '-Wno-unused-function','-Wno-deprecated-non-prototype',
             '-isysroot',$tc,'-isystem',"$tc/include",
-            '-I',"$root/include",'-I',"$root/third_party/GoldHEN_Plugins_SDK/include",
+            '-I',"$root/include",
             '-DKZ_TITLE_ID=\"KZMU00001\"','-DKZ_VERSION=\"1.02\"','-DKZ_CUSTOM_CORE','-DKZ_BGM_MODULE','-DKZ_THREAD_STACK=(512 * 1024)')
 
 $srcs = @('src/bgm/bgm_main.c','src/engine.c','src/player.c','src/net.c','src/log.c','src/music_api.c','src/json_scan.c','src/bgm/companion_main.c')

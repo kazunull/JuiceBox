@@ -5,12 +5,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 
 #include "api.h"
 #include "cover.h"
 #include "download.h"
 #include "json_scan.h"
+#include "music_api.h"
 #include "net.h"
 #include "vault.h"
 
@@ -211,7 +212,7 @@ static int lookup(const char *key, char *url, unsigned size)
 
 int cover_index_lookup(const char *path, char *url, unsigned size)
 {
-    if (!path || !*path) return COVER_NONE;
+    if (!path || !*path || !strncmp(path, "@art:", 5)) return COVER_NONE;
     char key[258] = "T:";
     char title[256];
     if (!strncmp(path, "@id:", 4)) {
@@ -383,6 +384,11 @@ static CoverSource cover_for_id(const char *id, char *result, unsigned size)
 CoverSource cover_find(const char *path, char *image_path, unsigned size)
 {
     if (!path || !*path) return COVER_NONE;
+    if (!strncmp(path, "@art:Cover Arts/", 16)) {           /* Cover-Galerie: kleine Fassung aus dem Archiv */
+        char art[2048];
+        music_file_url(path + 5, art, sizeof(art), MUSIC_ARCHIVE_ART);
+        return get_image(art, image_path, size) ? COVER_COMMUNITY : COVER_NONE;
+    }
     size_t length = strlen(path);
     int album = path[length - 1] == '/';
     if (!album) {

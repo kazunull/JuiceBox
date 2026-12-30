@@ -3,8 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <orbis/Pad.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "cards.h"
 #include "chat.h"
 #include "chat_net.h"
@@ -18,7 +17,7 @@
 #ifdef KZ_PREVIEW
 #define CARD_ART "assets/images/card_"
 #else
-#define CARD_ART "/app0/assets/images/card_"
+#define CARD_ART JB_APP_DIR "/assets/images/card_"
 #endif
 
 enum { CARD_COUNT = 300, CARD_TIERS = 4, CARD_COLS = 7, CARD_ROWS = 3, CARD_CELLS = CARD_COLS*CARD_ROWS, CARD_PACKS = 40 };
@@ -367,20 +366,20 @@ static void cards_select(int number)
 static int cards_album_input(uint32_t pressed, uint32_t repeat)
 {
     int number = cards.selected, column = (number-1)%CARD_COLS, tier = card_tier(number);
-    if (pressed & ORBIS_PAD_BUTTON_CROSS) { cards.view = CARDS_DETAIL; cards.button = cards.confirm = 0; }
-    else if (pressed & ORBIS_PAD_BUTTON_SQUARE) { cards.view = CARDS_PACK; cards.opened = 0; cards.error = 0; }
-    else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) cards.view = CARDS_HELP;
-    else if (pressed & (ORBIS_PAD_BUTTON_L1|ORBIS_PAD_BUTTON_R1)) {
-        tier += pressed & ORBIS_PAD_BUTTON_R1 ? 1 : number == tier_start(tier) ? -1 : 0;
+    if (pressed & PAD_BUTTON_CROSS) { cards.view = CARDS_DETAIL; cards.button = cards.confirm = 0; }
+    else if (pressed & PAD_BUTTON_SQUARE) { cards.view = CARDS_PACK; cards.opened = 0; cards.error = 0; }
+    else if (pressed & PAD_BUTTON_TRIANGLE) cards.view = CARDS_HELP;
+    else if (pressed & (PAD_BUTTON_L1|PAD_BUTTON_R1)) {
+        tier += pressed & PAD_BUTTON_R1 ? 1 : number == tier_start(tier) ? -1 : 0;
         if (tier < 0 || tier >= CARD_TIERS) return CARDS_STAY;
         cards_select(tier_start(tier));
         cards.top = (cards.selected-1)/CARD_COLS;
         if (cards.top > (CARD_COUNT-1)/CARD_COLS-CARD_ROWS+1) cards.top = (CARD_COUNT-1)/CARD_COLS-CARD_ROWS+1;
     }
-    else if (repeat & ORBIS_PAD_BUTTON_LEFT && column > 0) cards_select(number-1);
-    else if (repeat & ORBIS_PAD_BUTTON_RIGHT && column < CARD_COLS-1) cards_select(number+1);
-    else if (repeat & ORBIS_PAD_BUTTON_UP) cards_select(number-CARD_COLS);
-    else if (repeat & ORBIS_PAD_BUTTON_DOWN)
+    else if (repeat & PAD_BUTTON_LEFT && column > 0) cards_select(number-1);
+    else if (repeat & PAD_BUTTON_RIGHT && column < CARD_COLS-1) cards_select(number+1);
+    else if (repeat & PAD_BUTTON_UP) cards_select(number-CARD_COLS);
+    else if (repeat & PAD_BUTTON_DOWN)
         cards_select(number+CARD_COLS <= CARD_COUNT || (number-1)/CARD_COLS == (CARD_COUNT-1)/CARD_COLS ? number+CARD_COLS : CARD_COUNT);
     return CARDS_STAY;
 }
@@ -388,13 +387,13 @@ static int cards_album_input(uint32_t pressed, uint32_t repeat)
 static int cards_detail_input(uint32_t pressed, uint32_t repeat)
 {
     int number = cards.selected, owned = cards.page.serial[number-1] >= 0;
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    if (pressed & PAD_BUTTON_CIRCLE) {
         if (cards.confirm) cards.confirm = 0; else cards.view = CARDS_ALBUM;
         return CARDS_STAY;
     }
-    if (owned && repeat & ORBIS_PAD_BUTTON_UP) cards.button = 0;
-    if (owned && repeat & ORBIS_PAD_BUTTON_DOWN) cards.button = 1;
-    if (!(pressed & ORBIS_PAD_BUTTON_CROSS)) return CARDS_STAY;
+    if (owned && repeat & PAD_BUTTON_UP) cards.button = 0;
+    if (owned && repeat & PAD_BUTTON_DOWN) cards.button = 1;
+    if (!(pressed & PAD_BUTTON_CROSS)) return CARDS_STAY;
     if (owned && !cards.button) return CARDS_PLAY;
     if (cards_busy()) return CARDS_STAY;
     if (owned) { if (cards.page.favorite != number) cards_send(CARDS_FAVORITE, number); }
@@ -408,8 +407,8 @@ static int cards_detail_input(uint32_t pressed, uint32_t repeat)
 static void cards_pack_input(uint32_t pressed)
 {
     uint64_t now = sceKernelGetProcessTime();
-    int cross = pressed & ORBIS_PAD_BUTTON_CROSS;
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+    int cross = pressed & PAD_BUTTON_CROSS;
+    if (pressed & PAD_BUTTON_CIRCLE) {
         if (cards.opened && cards.revealed < 3) { cards.revealed = 3; return; }     /* ueberspringen */
         if (cards.packs_only) { cards_leave(); cards_refresh(); }        /* das Menue holt den neuen Stand */
         else if (cards.opened) cards_request_page();
@@ -429,7 +428,7 @@ static void cards_pack_input(uint32_t pressed)
 
 int cards_input(uint32_t pressed, uint32_t repeat)
 {
-    int cross = pressed & ORBIS_PAD_BUTTON_CROSS, circle = pressed & ORBIS_PAD_BUTTON_CIRCLE;
+    int cross = pressed & PAD_BUTTON_CROSS, circle = pressed & PAD_BUTTON_CIRCLE;
     if (!cards.loaded) {
         if (circle) cards_leave();
         else if (cross && !cards_busy()) {
@@ -555,7 +554,7 @@ static void cards_draw_detail(UiTexture *cover)
     if (owned) card_glow(tier, 980, 129, 216, 34);
     card_draw(number, tier, owned ? serial : 0, song, cover, SIZE_DETAIL, 980, 129);
     if (owned) card_shine(tier, 980, 129, 216);
-    else ui_round_rect(980, 129, 216, card_height(216), 12, 0x070B0CB0u);
+    else ui_round_rect(980, 129, 216, card_height(216), 12, 0x161210B0u);
     if (owned) {
         card_button(KZ_TR("Song abspielen", "Play song"), 980, 470, 216, 40, focused && !cards.button, 1);
         card_button(p->favorite == number ? KZ_TR("Deine Lieblingskarte", "Your favorite card") : KZ_TR("Als Lieblingskarte", "Set as favorite"),
@@ -589,7 +588,7 @@ static void cards_draw_album(UiTexture *covers)
     for (int t = 0; t < CARD_TIERS; t++)
         used += snprintf(line+used, sizeof(line)-(size_t)used, "%s%s %d/%d", t ? "  ·  " : "", tier_name(t), have[t], p->tiers[t]);
     ui_text(line, 70, 86, 14, THEME_TEXT_FAINT, 560);
-    snprintf(line, sizeof(line), KZ_TR(p->shards == 1 ? "%d Wunschpunkt" : "%d Wunschpunkte", p->shards == 1 ? "%d wish point" : "%d wish points"), p->shards);
+    snprintf(line, sizeof(line), p->shards == 1 ? KZ_TR("%d Wunschpunkt", "%d wish point") : KZ_TR("%d Wunschpunkte", "%d wish points"), p->shards);
     ui_text_right(line, 1210, 54, 20, 0xB79BFFFFu);
     float right = 1210-ui_text_width(line, 20)-28;
     snprintf(line, sizeof(line), KZ_TR("%d von %d Karten", "%d of %d cards"), p->owned, CARD_COUNT);
@@ -611,25 +610,25 @@ static void cards_draw_album(UiTexture *covers)
             card_draw(number, tier, p->serial[number-1], &cards.song[number-1], &covers[cell], SIZE_CELL, x, y);
             if (number == cards.selected) card_shine(tier, x, y, w);
         } else {
-            ui_round_rect(x, y, w, h, 8, 0x090F11FFu);
-            ui_round_outline(x, y, w, h, 8, 1, 0x1E2D2FFFu);
+            ui_round_rect(x, y, w, h, 8, 0x221B16FFu);
+            ui_round_outline(x, y, w, h, 8, 1, 0x4A3B2EFFu);
             ui_round_outline(x+8, y+8, w-16, h-16, 5, 1, card_hues[tier] << 8 | 0x38);
             snprintf(line, sizeof(line), "%d", number);
-            ui_text_centered(line, x+w/2, y+h/2-11, 19, 0x7C9290FFu);
+            ui_text_centered(line, x+w/2, y+h/2-11, 19, THEME_TEXT_FAINT);
         }
         if (number == cards.selected)
             ui_round_outline(x-5, y-5, w+10, h+10, 12, 2, cards.view == CARDS_DETAIL ? THEME_TEXT_FAINT : THEME_FOCUS);
     }
     int rows = (CARD_COUNT-1)/CARD_COLS+1;
-    ui_round_rect(951, 114, 3, 555, 1.5f, 0x17262AFFu);
-    ui_round_rect(951, 114+(555-48)*(float)cards.top/(rows-CARD_ROWS), 3, 48, 1.5f, 0x5F8F8CFFu);
+    ui_round_rect(951, 114, 3, 555, 1.5f, THEME_TRACK_BG);
+    ui_round_rect(951, 114+(555-48)*(float)cards.top/(rows-CARD_ROWS), 3, 48, 1.5f, THEME_ACCENT);
     cards_draw_detail(&covers[CARD_CELLS]);
 }
 
 /* Die drei Wege zu einem Pack: wie viele offen sind und wann es das naechste gibt. */
 static void cards_pack_sources(float y)
 {
-    static const uint32_t colors[] = {THEME_ACCENT, 0xB79BFFFF, 0xFFD98AFF};
+    static const uint32_t colors[] = {THEME_ACCENT, THEME_ROSE, 0xFFD98AFF};
     const char *const names[] = {KZ_TR("Tagespack", "Daily pack"), KZ_TR("Turnier-Packs", "Cup packs"), KZ_TR("Level-Packs", "Level packs")};
     const char *const ways[] = {KZ_TR("Jeden Tag eins geschenkt", "One for free every day"),
                                 KZ_TR("Eins je Medaille: Bronze, Silber, Gold", "One per medal: bronze, silver, gold"),
@@ -673,7 +672,7 @@ static void cards_sparks(float cx, float cy, int count, uint32_t hue, float age,
         float angle = (r & 1023)*.0061359f, reach = 190+(r >> 10 & 127), size = 1.2f+(r >> 17 & 3)*.7f;
         float grow = age < .5f ? age/.5f : 1, light = .5f+.5f*sinf(now/420000.f+i*1.7f);
         ui_circle(cx+cosf(angle)*reach*.6f*grow, cy+sinf(angle)*reach*.75f*grow+6*light, size,
-                  (i%4 ? hue : 0x2BF9DA) << 8 | (unsigned)(70+130*light));
+                  (i%4 ? hue : 0xFFE4BC) << 8 | (unsigned)(70+130*light));
     }
 }
 
@@ -695,8 +694,8 @@ static void cards_draw_reveal(UiTexture *covers, uint64_t now)
             card_draw(card->number, tier, card->serial, song, &covers[i], SIZE_PACK, x, y);
             card_shine(tier, x, y, w);
             if (card->fresh) snprintf(line, sizeof(line), "%s", KZ_TR("Neu in deiner Sammlung", "New in your collection"));
-            else snprintf(line, sizeof(line), KZ_TR(card->shards == 1 ? "Doppelt: +%d Wunschpunkt" : "Doppelt: +%d Wunschpunkte",
-                                                   card->shards == 1 ? "Duplicate: +%d wish point" : "Duplicate: +%d wish points"), card->shards);
+            else snprintf(line, sizeof(line), card->shards == 1 ? KZ_TR("Doppelt: +%d Wunschpunkt", "Duplicate: +%d wish point")
+                                                                  : KZ_TR("Doppelt: +%d Wunschpunkte", "Duplicate: +%d wish points"), card->shards);
             ui_text_centered(line, x+w/2, y+h+18, 16, card->fresh ? THEME_ACCENT : THEME_TEXT_DIM);
         } else {
             float width = w*fabsf(cosf(turn*3.14159265f));
@@ -719,6 +718,7 @@ static void cards_draw_reveal(UiTexture *covers, uint64_t now)
     else snprintf(line, sizeof(line), KZ_TR("%d von %d Karten", "%d of %d cards"), cards.page.owned, CARD_COUNT);
     ui_text_right(line, 1210, 54, 20, THEME_ACCENT);
     if (cards.revealed < 3) ui_draw_footer(KZ_TR("X  Aufdecken     O  Überspringen", "X  Reveal     O  Skip"), "");
+    else if (cards.packs_only) ui_draw_footer(cards.page.pack_count ? KZ_TR("X  Nächstes Pack     O  Zurück", "X  Next pack     O  Back") : KZ_TR("X  Weiter     O  Zurück", "X  Continue     O  Back"), "");
     else if (cards.page.pack_count) ui_draw_footer(KZ_TR("X  Nächstes Pack     O  Zur Sammlung", "X  Next pack     O  Collection"), "");
     else ui_draw_footer(KZ_TR("X  Weiter     O  Zur Sammlung", "X  Continue     O  Collection"), "");
 }
@@ -743,7 +743,7 @@ static void cards_draw_pack(UiTexture *covers)
         ui_texture(&card_art.side[1], 775, 138, 267, 338, 1-tear);
     }
     if (tear > 0) {
-        ui_glow(640, 200, 120+260*tear, 0xBFFFF000u | (unsigned)(150*(1-tear)));
+        ui_glow(640, 200, 120+260*tear, 0xFFE4BC00u | (unsigned)(150*(1-tear)));
         cards_pack_part(x+90*tear, y-130*tear, 0, .09f, 1-tear);
         cards_pack_part(x, y+60*tear*tear, .09f, 1, 1-tear*tear);
     } else cards_pack_part(x, y, 0, 1, ready ? 1 : .3f);

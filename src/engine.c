@@ -10,7 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 
 #include "engine.h"
 #ifndef KZ_BGM_MODULE
@@ -61,6 +61,7 @@ static int    s_repeat = 0;
 
 static int    s_radio, s_clip_active, s_auto_dj;
 static uint64_t s_radio_retry;
+static int    s_radio_down;            /* Fehlversuche seit dem letzten Ton */
 static int    s_hold, s_wait, s_dj_pos;
 #ifdef KZ_BGM_MODULE
 static uint64_t s_wait_at, s_dj_end;
@@ -290,6 +291,7 @@ static int dj_play(int pos)
 int engine_radio_track(const char *path, const char *title)
 {
     if (!music_track_path(path)) return 0;
+    if (s_wait) player_keep_tail();
     s_clip_active = s_radio = s_wait = 0;
     s_auto_dj = 1;
     player_set_meta(title, -1);
@@ -323,6 +325,7 @@ void engine_command(const char *cmd)
         s_clip_active = s_auto_dj = s_wait = 0;
         s_radio = 1;
         s_radio_retry = 0;
+        s_radio_down = 0;
         s_index = -1;
         player_set_meta("999 FM", -1);
         player_play(RADIO_STREAM_URL);
@@ -358,12 +361,16 @@ void engine_command(const char *cmd)
         player_seek(arg);
     } else if (!strcmp(word, "volume") && have > 1) {
         player_set_volume((int)arg);
+    } else if (!strcmp(word, "fade") && have > 1) {
+#ifndef KZ_BGM_MODULE                            /* der Ring des Companions fasst nur 0,4 s */
+        player_set_fade((int)arg);
+#endif
     } else if (!strcmp(word, "shuffle") && have > 1) {
         s_shuffle = arg != 0;
     } else if (!strcmp(word, "repeat") && have > 1) {
         s_repeat = arg != 0;
     } else if (!strcmp(word, "focus") && have > 1) {
-        player_check_route(arg != 0);
+        /* Der Ton laeuft im Hintergrund unveraendert weiter. */
     } else if (!strcmp(word, "queue")) {
         load_queue();
     } else {
@@ -390,8 +397,13 @@ void engine_tick(void)
         int failed = player_take_failed();
         uint64_t now = sceKernelGetProcessTime();
         if (finished || failed) {
-            s_radio_retry = now + 750000;
+            s_radio_retry = now + (750000u << (s_radio_down < 4 ? s_radio_down : 4));      /* 0,75 bis 12 s */
+            s_radio_down++;
             kz_log("[radio] stream ended, reconnect scheduled");
+        } else if (s_radio_down) {                 /* erst hoerbarer Ton zaehlt als wieder da */
+            double pos = 0, dur = 0;
+            player_get_progress(&pos, &dur);
+            if (pos > 0 && player_get_state() == PLAYER_PLAYING) s_radio_down = 0;
         }
         if (s_radio_retry && now >= s_radio_retry) {
             s_radio_retry = 0;
@@ -399,8 +411,12 @@ void engine_tick(void)
         }
         return;
     }
-    if (s_auto_dj) {
-        player_take_finished();
+    if (s_auto_dj) {                       /* den naechsten Titel waehlt die App */
+#ifdef KZ_BGM_MODULE
+        player_take_finished();                 /* s_wait gehoert hier der Party-Abstimmung */
+#else
+        if (player_take_finished()) s_wait = 1;
+#endif
         player_take_failed();
 #ifdef KZ_BGM_MODULE
         /* Ist die App offen, startet sie den naechsten Titel; sonst nach kurzer Pause selbst. */
@@ -432,6 +448,7 @@ void engine_tick(void)
             return;
         }
 #endif
+        player_keep_tail();
         play_index(next);
     }
     if (player_take_failed())
@@ -459,6 +476,12 @@ void engine_get_status(EngineStatus *st)
     st->buffering = player_is_buffering();
     st->lag_ms = player_lag_ms();
     player_get_status(st->msg, sizeof(st->msg));
+    /* Sender weg: ein ruhiger Zustand statt des Wechsels zwischen aus und verbinden je Versuch. */
+    if (s_radio && s_radio_down && strcmp(st->msg, "@noaudio")) {
+        st->state = PLAYER_PLAYING;
+        st->buffering = 1;
+        snprintf(st->msg, sizeof(st->msg), "@failed");
+    }
     st->port = player_get_port();
     snprintf(st->phase, sizeof(st->phase), "bereit");
 }

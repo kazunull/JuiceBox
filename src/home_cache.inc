@@ -3,7 +3,7 @@
 #ifdef KZ_PREVIEW
 #define HOME_DIR "build/preview/home-"
 #else
-#define HOME_DIR "/data/juicebox/home-"
+#define HOME_DIR JB_DATA_DIR "/home-"
 #endif
 enum { HOME_TTL = 1800, HOME_LIMIT = 512 * 1024 };
 static const char *home_file(int daily)

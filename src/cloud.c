@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
-#include <orbis/libkernel.h>
+#include <ps5.h>
 #include "chat_net.h"
 #include "cloud.h"
 #include "log.h"
@@ -90,34 +90,6 @@ static void song_key(const char *title, char *out, size_t cap)
     out[n] = 0;
 }
 
-int cloud_marked(const char *title)
-{
-    static const char *const marks[] = {"remix","remixed","rmx","nightcore","mashup","slowed","reverb"};
-    int depth = 0;
-    char previous[16] = "";
-    for (const char *p = title; *p; ) {
-        if (*p == '(' || *p == '[') depth++;
-        if ((*p == ')' || *p == ']') && depth) depth--;
-        if (!isalnum((unsigned char)*p)) { p++; continue; }
-        char word[16];
-        size_t n = 0;
-        while (isalnum((unsigned char)*p)) {
-            if (n+1 < sizeof(word)) word[n++] = (char)tolower((unsigned char)*p);
-            p++;
-        }
-        word[n] = 0;
-        for (size_t i = 0; i < sizeof(marks)/sizeof(marks[0]); i++)
-            if (!strcmp(word, marks[i])) return 1;
-        if (!strcmp(previous,"sped") && !strcmp(word,"up")) return 1;
-        /* "AI" nur in Klammern oder als "AI cover", damit normale Titel durchgehen. */
-        if (!strcmp(word,"ai") && depth) return 1;
-        if (!strcmp(previous,"ai") && (!strcmp(word,"cover") || !strcmp(word,"version") ||
-                                       !strcmp(word,"generated") || !strcmp(word,"song"))) return 1;
-        snprintf(previous, sizeof(previous), "%s", word);
-    }
-    return 0;
-}
-
 static char blocked[BLOCK_MAX][64];
 static int blocked_count;
 
@@ -154,17 +126,19 @@ int cloud_blocked(const char *title)
 /* Ein Auftrag zur Zeit; der Thread sieht nur "job". */
 static struct {
     char origin[272], body[900], response[140000];
-    int report, status;
+    const char *report;                 /* Adresse der Meldung oder NULL: Sperrliste */
+    int status;
 } job;
 static pthread_t worker;
-static int busy, finished, report_waiting, report_result;
+static int busy, finished, report_result, report_bug;
+static const char *report_waiting;
 static char report_body[900];
 static uint64_t next_list;
 
 static void *cloud_worker(void *arg)
 {
     (void)arg;
-    job.status = net_chat(job.origin, job.report ? "/songreport" : "/blocked", "",
+    job.status = net_chat(job.origin, job.report ? job.report : "/blocked", "",
                           job.report ? job.body : NULL, job.response, sizeof(job.response));
     __atomic_store_n(&finished, 1, __ATOMIC_RELEASE);
     return NULL;
@@ -182,19 +156,29 @@ static int escape(const char *s, char *out, size_t cap)
     return n > 0;
 }
 
-int cloud_report(const char *title, const char *artist)
+int cloud_bug(const char *kind, const char *text)
+{
+    char origin[272], t[601];
+    if (report_waiting || !cloud_origin(origin, sizeof(origin)) || !escape(text, t, sizeof(t))) return 0;
+    snprintf(report_body, sizeof(report_body), "{\"kind\":\"%s\",\"text\":\"%s\"}", kind, t);
+    report_waiting = "/bugreport";
+    return 1;
+}
+
+int cloud_report(const char *title, const char *artist, const char *reason)
 {
     char origin[272], t[401], a[401] = "";
     if (report_waiting || !cloud_origin(origin, sizeof(origin)) || !escape(title, t, sizeof(t))) return 0;
     escape(artist, a, sizeof(a));
-    snprintf(report_body, sizeof(report_body), "{\"title\":\"%s\",\"artist\":\"%s\"}", t, a);
-    report_waiting = 1;
+    snprintf(report_body, sizeof(report_body), "{\"title\":\"%s\",\"artist\":\"%s\",\"reason\":\"%s\"}", t, a, reason);
+    report_waiting = "/songreport";
     return 1;
 }
 
-int cloud_report_done(void)
+int cloud_report_done(int *bug)
 {
     int result = report_result;
+    *bug = report_bug;
     report_result = 0;
     return result;
 }
@@ -205,7 +189,7 @@ void cloud_tick(void)
         if (!__atomic_load_n(&finished, __ATOMIC_ACQUIRE)) return;
         pthread_join(worker, NULL);
         busy = 0;
-        if (job.report) report_result = job.status == 200 ? 1 : -1;
+        if (job.report) { report_result = job.status == 200 ? 1 : -1; report_bug = !strcmp(job.report, "/bugreport"); }
         else if (job.status == 200) cloud_blocklist_set(job.response);
     }
     uint64_t now = sceKernelGetProcessTime();

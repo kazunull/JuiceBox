@@ -91,7 +91,7 @@ static void cup_open(void)
 {
     set_tab(TAB_EXTRAS, 0);
     extras_select(EXTRA_CUP);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(cup_active());
     cup_settle();
 }
@@ -151,16 +151,16 @@ static void check_cup(int mode)
     cup_mock.missed = -1;
     cup_open();
     assert(cup.error == CUP_NO_SERVER && !cup_mock.calls);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(cup_active() && !cup_mock.calls);
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     assert(!cup_active());
     FILE *f = fopen(SERVER, "wb");
     assert(f && fputs("https://chat.example", f) >= 0 && !fclose(f));
     cup_open();
     assert(cup.error == CUP_NO_ACCOUNT);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);                    /* Anmeldung im Live-Chat */
+    cup_press(PAD_BUTTON_CROSS);                    /* Anmeldung im Live-Chat */
     assert(!cup_active() && g.tab == TAB_RADIO && fm.focus == RF_CHAT);
     char token[65];
     memset(token, 'b', 64);
@@ -173,7 +173,7 @@ static void check_cup(int mode)
         cup_open();
         assert(cup.error == (codes[i] ? codes[i] : CUP_OFFLINE) && !cup.loaded && load_xp() == 0);
         cup_render();
-        cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+        cup_press(PAD_BUTTON_CIRCLE);
         assert(!cup_active());
     }
 
@@ -182,7 +182,7 @@ static void check_cup(int mode)
     cup_open();
     assert(cup.loaded && cup.gained == 3600+1900+1000 && load_xp() == 6500);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     cup_open();
     assert(!cup.gained && load_xp() == 6500);
     f = fopen(CUP_FILE, "wb");
@@ -195,51 +195,51 @@ static void check_cup(int mode)
 
     /* Steuerkreuz: alle fuenf Karten erreichbar, an den Raendern bleibt die Auswahl stehen */
     const struct { uint32_t key; int focus; } way[] = {
-        {ORBIS_PAD_BUTTON_LEFT, FOCUS_TODAY}, {ORBIS_PAD_BUTTON_UP, FOCUS_TODAY}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_DAYS}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_DAYS},
-        {ORBIS_PAD_BUTTON_RIGHT, FOCUS_TABLE}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_TABLE}, {ORBIS_PAD_BUTTON_RIGHT, FOCUS_PRIZES}, {ORBIS_PAD_BUTTON_RIGHT, FOCUS_PRIZES},
-        {ORBIS_PAD_BUTTON_DOWN, FOCUS_WINNERS}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_WINNERS}, {ORBIS_PAD_BUTTON_LEFT, FOCUS_TABLE},
-        {ORBIS_PAD_BUTTON_RIGHT, FOCUS_PRIZES}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_WINNERS}, {ORBIS_PAD_BUTTON_UP, FOCUS_PRIZES}, {ORBIS_PAD_BUTTON_DOWN, FOCUS_WINNERS}};
+        {PAD_BUTTON_LEFT, FOCUS_TODAY}, {PAD_BUTTON_UP, FOCUS_TODAY}, {PAD_BUTTON_DOWN, FOCUS_DAYS}, {PAD_BUTTON_DOWN, FOCUS_DAYS},
+        {PAD_BUTTON_RIGHT, FOCUS_TABLE}, {PAD_BUTTON_DOWN, FOCUS_TABLE}, {PAD_BUTTON_RIGHT, FOCUS_PRIZES}, {PAD_BUTTON_RIGHT, FOCUS_PRIZES},
+        {PAD_BUTTON_DOWN, FOCUS_WINNERS}, {PAD_BUTTON_DOWN, FOCUS_WINNERS}, {PAD_BUTTON_LEFT, FOCUS_TABLE},
+        {PAD_BUTTON_RIGHT, FOCUS_PRIZES}, {PAD_BUTTON_DOWN, FOCUS_WINNERS}, {PAD_BUTTON_UP, FOCUS_PRIZES}, {PAD_BUTTON_DOWN, FOCUS_WINNERS}};
     for (size_t i = 0; i < sizeof(way)/sizeof(*way); i++) { cup_press(way[i].key); assert(cup.focus == way[i].focus && cup.view == VIEW_PAGE); cup_render(); }
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(cup.view == VIEW_WINNERS && !cup_mock.played);
-    cup_press(ORBIS_PAD_BUTTON_LEFT);
+    cup_press(PAD_BUTTON_LEFT);
     assert(cup.focus == FOCUS_WINNERS);                   /* hinter dem Fenster bewegt sich nichts */
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
-    cup_press(ORBIS_PAD_BUTTON_LEFT);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_LEFT);
+    cup_press(PAD_BUTTON_CROSS);
     assert(cup.view == VIEW_RULES && !cup_mock.played);
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
-    cup_press(ORBIS_PAD_BUTTON_LEFT);
+    cup_press(PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_LEFT);
     assert(cup.focus == FOCUS_TODAY);
-    cup_press(ORBIS_PAD_BUTTON_TRIANGLE);
+    cup_press(PAD_BUTTON_TRIANGLE);
     assert(cup.view == VIEW_RULES);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     assert(cup_active() && cup.view == VIEW_PAGE);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(cup.view == VIEW_CONFIRM && !cup_mock.played);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     assert(!cup_mock.played);
     /* Zweites Konto auf derselben PS4, unbekannter Song-Code */
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     cup_mock.status = 409;
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(!quiz_active() && cup.error == 409);
     cup_render();
     cup_mock.status = 200;
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(!cup.error);
     cup_mock.foreign = 1;
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(!quiz_active() && cup.error == 480);
     cup_mock.foreign = cup_mock.played = 0;
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     cup_open();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(quiz_active() && game.cup && clip_seconds == 1 && game.missed == -1 && *game.questions[0].path);
 
     /* Frage 1: Antwort geht auf dem Rueckweg verloren und wird mit derselben Nummer wiederholt */
@@ -247,50 +247,50 @@ static void check_cup(int mode)
     cup_pick(0);
     assert(game.phase == CHECKING && game.unsent && cup_mock.score == 100 && !game.score);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(game.phase == REVEAL && game.score == 100 && cup_mock.score == 100 && cup_mock.seq == 1);
     /* Die naechste Frage geht unterwegs verloren: X laedt sie noch einmal, die Serie bleibt */
     cup_mock.lost = 1;
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(game.phase == CHECKING && game.unsent && game.round == 1);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(game.phase == ASK && game.round == 1 && game.streak == 1 && game.score == 100);
     /* Frage 2: falsch, App verlaesst die Runde, Fortsetzen mit 3 Sekunden */
     cup_pick(3^1);
     assert(game.phase == ASK && game.missed == 2 && clip_seconds == 3);
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     assert(cup_active() && !quiz_active() && cup.page.round == 1 && load_xp() == 6500);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);                    /* ohne neue Rueckfrage */
+    cup_press(PAD_BUTTON_CROSS);                    /* ohne neue Rueckfrage */
     assert(quiz_active() && game.round == 1 && game.missed == 2 && game.pick == 3 && clip_seconds == 3 && game.score == 100);
     cup_pick(3);
     assert(game.phase == REVEAL && game.score == 150);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     /* Frage 3: 3 Sekunden hoeren meldet die App vorher, danach falsch */
-    cup_press(ORBIS_PAD_BUTTON_SQUARE);
+    cup_press(PAD_BUTTON_SQUARE);
     assert(cup_mock.is_long && game.phase == ASK && clip_seconds == 3);
     int calls = cup_mock.calls;
-    cup_press(ORBIS_PAD_BUTTON_SQUARE);                   /* nochmal hoeren kostet keine Anfrage */
+    cup_press(PAD_BUTTON_SQUARE);                   /* nochmal hoeren kostet keine Anfrage */
     assert(cup_mock.calls == calls);
     cup_pick(0);
     assert(game.phase == REVEAL && game.score == 150 && game.questions[2].correct == 2);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     /* Frage 4: Song laedt zweimal nicht, Antwort ist trotzdem moeglich */
     clip_status = CLIP_FAILED;
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(game.phase == ASK && clip_status == CLIP_PLAYING);
     clip_status = CLIP_FAILED;
     choose_answer(1);
     cup_settle();
     assert(game.phase == REVEAL && game.score == 250);
     if (mode == 26) {
-        cup_press(ORBIS_PAD_BUTTON_CROSS);
+        cup_press(PAD_BUTTON_CROSS);
         clip_status = CLIP_PLAYING;
         remove(SERVER); remove(ACCOUNT); remove(CUP_FILE); remove(XP_FILE);
         return;
     }
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     /* Verlassen waehrend der Pruefung: die Antwort zaehlt auf dem Server, "start" bringt den Stand */
     clip_status = CLIP_DONE;
     choose_answer(0);
@@ -300,7 +300,7 @@ static void check_cup(int mode)
     leave_modes();
     assert(!cup_active() && !quiz_active() && !cup_job.running && cancelled_chat == cancelled+1);
     cup_open();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(game.round == 5 && game.score == 350);
     for (int i = 5; i < 10; i++) {
         if (i == 5) test_elapsed += 59000000;                /* knapp vor Schluss */
@@ -309,21 +309,21 @@ static void check_cup(int mode)
         cup_render();
         cup_pick(i*3%4);
         assert(game.phase == REVEAL && game.score == 100*i-50);
-        cup_press(ORBIS_PAD_BUTTON_CROSS);
+        cup_press(PAD_BUTTON_CROSS);
     }
     /* 850 Punkte und Bronze (1900+850 >= 2500) */
     assert(cup_active() && !quiz_active() && cup.page.round == 10 && cup.gained == 850+500 && load_xp() == 7850);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(!quiz_active() && !cup.view);
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     cup_open();
     assert(load_xp() == 7850);
     /* Tag ist waehrend der Runde abgelaufen: zurueck zur Seite statt haengen bleiben */
     cup_mock.round = 9;
-    cup_press(ORBIS_PAD_BUTTON_CIRCLE);
+    cup_press(PAD_BUTTON_CIRCLE);
     cup_open();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(quiz_active());
     cup_mock.status = 409;
     clip_status = CLIP_DONE;
@@ -335,8 +335,8 @@ static void check_cup(int mode)
     /* Zeit laeuft ab: die App meldet es, die Loesung wird gezeigt, danach geht es weiter */
     cup_mock = (typeof(cup_mock)){.status = 200, .missed = -1, .left = 25};
     cup_open();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     test_elapsed += 24000000;
     cup_settle();
     assert(game.phase == ASK);
@@ -344,16 +344,16 @@ static void check_cup(int mode)
     cup_settle();
     assert(game.phase == REVEAL && game.late && !game.score && !game.streak && cup_mock.round == 1 && clip_status == CLIP_IDLE);
     cup_render();
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     /* Antwort kommt beim Server zu spaet an */
     assert(game.phase == ASK && game.round == 1 && !game.late);
     cup_mock.late = 1;
     cup_pick(3);
     assert(game.phase == REVEAL && game.late && !game.score);
     /* Verlassen, waehrend die naechste Frage laedt */
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     cup_poll();
-    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(PAD_BUTTON_CIRCLE);
     cup_settle();
     assert(cup_active() && !quiz_active() && cup.loaded && !cup.error);
     cup_leave();
@@ -365,8 +365,8 @@ static void check_cup(int mode)
     xp = 98550;
     cup_open();
     assert(level_current() == 50 && cup.gained == 6500 && load_xp() == 105050);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
-    cup_press(ORBIS_PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
+    cup_press(PAD_BUTTON_CROSS);
     assert(quiz_active() && clip_status == CLIP_PLAYING && clip_seconds == 1);
     cup_pick(0);
     assert(game.score == 100);

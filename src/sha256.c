@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "sha256.h"
 
@@ -55,6 +56,22 @@ static void finish(Sha *s, uint8_t out[32])
     while (s->size % 64 != 56) add(s, "", 1);
     for (int i = 7; i >= 0; i--) { uint8_t b = (uint8_t)(bits >> 8*i); add(s, &b, 1); }
     for (int i = 0; i < 32; i++) out[i] = (uint8_t)(s->h[i/4] >> (24-i%4*8));
+}
+
+int sha256_file(const char *path, char hex[65])
+{
+    unsigned char part[16*1024], out[32];
+    Sha s;
+    size_t n;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    start(&s);
+    while ((n = fread(part, 1, sizeof(part), f))) add(&s, part, n);
+    int ok = !ferror(f);
+    fclose(f);
+    finish(&s, out);
+    for (int i = 0; i < 32; i++) snprintf(hex+2*i, 3, "%02x", out[i]);
+    return ok;
 }
 
 int hmac_sha256(const char *key, const char *text, uint8_t out[32])

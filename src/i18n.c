@@ -6,7 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include <orbis/SystemService.h>
+#include <ps5.h>
 
 #include "i18n.h"
 #include "engine.h"
@@ -19,7 +19,32 @@ static const char *const k_en[S_COUNT] = { I18N_LIST(I18N_EN) };
 #undef I18N_DE
 #undef I18N_EN
 
+/* Englisch, Franzoesisch, Spanisch, Russisch. Sortiert nach dem englischen Text (tools/i18n_check.py prueft das). */
+static const char *const k_more[][4] = {
+#include "i18n_table.inc"
+};
+
+static const char *const k_codes[LANG_COUNT] = {"de", "en", "fr", "es", "ru"};
 static Lang s_lang = LANG_DE;
+
+static const char *more(const char *en)
+{
+    int lo = 0, hi = (int)(sizeof(k_more)/sizeof(*k_more));
+    while (lo < hi) {
+        const int mid = (lo+hi)/2, c = strcmp(en, k_more[mid][0]);
+        if (!c) return k_more[mid][s_lang-LANG_EN];
+        if (c < 0) hi = mid; else lo = mid+1;
+    }
+    return en;
+}
+
+const char *i18n_pick(const char *de, const char *en) { return s_lang == LANG_DE ? de : s_lang == LANG_EN ? en : more(en); }
+
+const char *i18n_name(Lang lang)
+{
+    static const char *const names[LANG_COUNT] = {"Deutsch", "English", "Français", "Español", "Русский"};
+    return names[lang];
+}
 
 static void settings_path(char *out, size_t size)
 {
@@ -33,18 +58,17 @@ void i18n_init(void)
 
     FILE *f = fopen(path, "rb");
     if (f) {
-        while (fgets(line, sizeof(line), f)) {
-            if (!strncmp(line, "lang=en", 7)) { s_lang = LANG_EN; fclose(f); return; }
-            if (!strncmp(line, "lang=de", 7)) { s_lang = LANG_DE; fclose(f); return; }
-        }
+        while (fgets(line, sizeof(line), f))
+            for (int i = 0; i < LANG_COUNT; i++)
+                if (!strncmp(line, "lang=", 5) && !strncmp(line+5, k_codes[i], 2)) { s_lang = (Lang)i; fclose(f); return; }
         fclose(f);
     }
 
     /* Keine Einstellung gespeichert: Systemsprache der PS4 */
     int sys = -1;
-    if (sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_LANG, &sys) == 0)
-        s_lang = (sys == ORBIS_SYSTEM_PARAM_LANG_GERMAN) ? LANG_DE : LANG_EN;
-    kz_log("[i18n] Systemsprache %d -> %s", sys, s_lang == LANG_DE ? "de" : "en");
+    if (sceSystemServiceParamGetInt(SYSTEM_PARAM_LANG, &sys) == 0)
+        s_lang = sys == SYSTEM_LANG_GERMAN ? LANG_DE : sys == 2 || sys == 22 ? LANG_FR : sys == 3 || sys == 20 ? LANG_ES : sys == 8 ? LANG_RU : LANG_EN;
+    kz_log("[i18n] Systemsprache %d -> %s", sys, k_codes[s_lang]);
 }
 
 Lang i18n_lang(void) { return s_lang; }
@@ -52,11 +76,11 @@ Lang i18n_lang(void) { return s_lang; }
 void i18n_set(Lang lang)
 {
     char path[160];
-    s_lang = (lang == LANG_EN) ? LANG_EN : LANG_DE;
+    s_lang = lang >= 0 && lang < LANG_COUNT ? lang : LANG_DE;
     settings_path(path, sizeof(path));
     FILE *f = fopen(path, "wb");
     if (f) {
-        fprintf(f, "lang=%s\n", s_lang == LANG_EN ? "en" : "de");
+        fprintf(f, "lang=%s\n", k_codes[s_lang]);
         fclose(f);
         kz_make_public(path, 0);
     }
@@ -65,7 +89,7 @@ void i18n_set(Lang lang)
 const char *T(StrId id)
 {
     if ((int)id < 0 || id >= S_COUNT) return "";
-    return (s_lang == LANG_EN ? k_en : k_de)[id];
+    return i18n_pick(k_de[id], k_en[id]);
 }
 
 const char *i18n_status(const char *code, char *buf, int size)

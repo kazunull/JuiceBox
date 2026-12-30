@@ -20,7 +20,7 @@ static void np_input(int dx,int dy,int cross,int back,uint32_t pressed)
         if (np.scroll>=np.lyrics.count) np.scroll=np.lyrics.count-1;
         np.manual_until=now+3000000;
     }
-    if (pressed & ORBIS_PAD_BUTTON_L3) np.focus=np.focus==NP_COVER ? 2 : NP_COVER;
+    if (pressed & PAD_BUTTON_L3) np.focus=np.focus==NP_COVER ? 2 : NP_COVER;
     if (dx) {
         static const int order[]={NP_CLOSE,NP_HEART,NP_COVER,0,1,2,3,4,5,6,7,8};
         int n=(int)(sizeof order/sizeof *order);
@@ -79,10 +79,12 @@ static void np_update(const ApiTrack *t,const UiTexture *art,const char *title,d
     const char *artist=ST->radio ? g_radio.artist : t ? "Juice WRLD" : "";
     const char *category=ST->radio ? "999 FM" : t ? t->era : "";
     if (t && *t->vault_id && !ST->radio) {
-        if (strcmp(last_id,t->vault_id)) {
+        static Lang last_lang;
+        if (strcmp(last_id,t->vault_id) || last_lang!=i18n_lang()) {
+            last_lang=i18n_lang();
             strcpy(last_id,t->vault_id);
             const VaultSong *s=vault_song_by_id(last_id);
-            static const char *names[]={"","Unreleased","Stems","Sessions","Released","Remasters","Miscellaneous"};
+            const char *names[]={"",KZ_TR("Unveröffentlicht", "Unreleased"),"Stems","Sessions",KZ_TR("Veröffentlicht", "Released"),"Remasters",KZ_TR("Sonstiges", "Miscellaneous")};
             *last_category=0;
             for (int i=1;s && i<VAULT_CATEGORIES;i++) if (s->categories & (1u<<i)) {
                 snprintf(last_category,sizeof last_category,"%s",names[i]);
@@ -115,8 +117,8 @@ static void draw_toast(void)
     if (g.toast_frames <= 0) return;
     float w = ui_text_width(g.toast, FONT_SMALL) + 40;
     float tx = UI_W - UI_PAD - w, ty = UI_H - UI_FOOTER_H - MINI_H - (np.opened ? 42 : 51);
-    ui_round_rect(tx, ty, w, 40, 12, 0x0B0D0DE6u);
-    ui_round_outline(tx, ty, w, 40, 12, 1, 0xFFFFFF50u);
+    ui_round_rect(tx, ty, w, 40, 12, 0x2A221BF2u);
+    ui_round_outline(tx, ty, w, 40, 12, 1, 0xFFE4BC60u);
     if (!np.opened) ui_glow(tx + 10, ty + 20, 24, (THEME_GLOW & 0xFFFFFF00u) | 0x50);   /* ragt sonst in die Lyrics */
     ui_text(g.toast, tx + 20, ty + 10, FONT_SMALL, THEME_TEXT, 0);
 }

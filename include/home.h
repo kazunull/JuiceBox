@@ -17,21 +17,24 @@ const HomeEntry *charts_home(int slot); /* -1 daily, 0..2 charts, UI thread */
 int charts_loading(void);
 
 typedef struct {
-    int focus, category, row, count, recent, charts, loading, level, playing, paused;
-    int still, english, branded;
+    int focus, category, row, count, recent, charts, loading, level, playing, paused, resumable;
+    int still, lang, branded;
+    int chat;                     /* Karte rechts oben zeigt den Live-Chat */
+    int listeners;                /* 0 = unbekannt */
     unsigned revision, covers, visit;
-    float progress;
+    float progress, fill;         /* im Level, von den gezeigten XP */
     uint64_t now;
     const VaultSong *songs[HS_COUNT];
     const UiTexture *textures;
+    const char *hero_key;       /* Pfad des grossen Covers, wenn der Titel keinen Vault-Eintrag hat */
     char date[80], level_text[32], xp[48], next[80], resume[324];
     char heading[64], title[256], artist[160], meta[128], stats[80], position[48];
     char plays[HOME_TOP][40], ranks[HOME_TOP][16];
+    char cup[32];                    /* Restzeit der Turnierwoche */
     const char *quick[HOME_SHORTCUTS], *details[HOME_SHORTCUTS];
 } HomeView;
 
 void ui_home(const HomeView *v);
-void ui_home_footer(const char *hints, const char *extra);
 #ifdef KZ_PREVIEW
 size_t home_texture_bytes(void);
 int home_hint_bounds(int *right, int *gap);

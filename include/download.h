@@ -10,6 +10,12 @@
 
 void download_init(void);
 const char *download_target_dir(void);
+/* Auf der PS4 ist der Ordner lesbar, gemerkt werden muss nichts. Fuer die gemeinsamen Seiten: immer 1. */
+#ifdef KZ_PREVIEW
+int download_note(const char *path);
+#else
+static inline int download_note(const char *path) { (void)path; return 1; }
+#endif
 /* Scans local MP3 and WAV files. The caller owns the returned array. */
 int download_list_saved(ApiTrack **tracks);
 const char *download_relative_path(const char *path);

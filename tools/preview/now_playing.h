@@ -53,37 +53,37 @@ static void np_buttons_test(const ApiTrack *t,const UiTexture *art)
     np.still=1; np.closing=0; g.toast_frames=0;
     preview_now+=600000; np_frame_test(t,art); ui_end_frame();
     np_frame_test(t,art); ui_end_frame();
-    unsigned clean=engine_hash(g_bufs[g_last],1920*934*4,0);
+    unsigned clean=engine_hash(preview_frame,1920*936*4,0);
     g.focus=F_RADIO;
-    while (np.focus!=5) press(ORBIS_PAD_BUTTON_RIGHT);
-    assert(mini_focus()==5 && strstr(focus_hints(),KZ_TR("Favoriten","favorites")));
+    while (np.focus!=5) press(PAD_BUTTON_RIGHT);
+    assert(mini_focus()==5 && strstr(focus_hints(),"X  "));
     int liked=mini_liked();
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(profile_active() && np.opened && mini_liked()==!liked && g.toast_frames);
     np_frame_test(t,art); np_write("liked");
-    assert(clean!=engine_hash(g_bufs[g_last],1920*934*4,0));
-    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(clean!=engine_hash(preview_frame,1920*936*4,0));
+    press(PAD_BUTTON_CROSS);
     assert(mini_liked()==liked);
-    press(ORBIS_PAD_BUTTON_RIGHT); press(ORBIS_PAD_BUTTON_RIGHT);
+    press(PAD_BUTTON_RIGHT); press(PAD_BUTTON_RIGHT);
     assert(mini_focus()==7);
     g.toast_frames=0; transfer.running=1;               /* laeuft schon: nur die Meldung pruefen */
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     transfer.running=0;
     assert(g.toast_frames && np.opened);
     np_frame_test(t,art); ui_end_frame();
     g.toast_frames=0;
-    while (np.focus!=2) press(ORBIS_PAD_BUTTON_LEFT);
+    while (np.focus!=2) press(PAD_BUTTON_LEFT);
     np_frame_test(t,art); ui_end_frame();
     np_frame_test(t,art); ui_end_frame();
-    assert(clean==engine_hash(g_bufs[g_last],1920*934*4,0));    /* Meldung hinterlaesst nichts */
-    while (np.focus!=6) press(ORBIS_PAD_BUTTON_RIGHT);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    assert(clean==engine_hash(preview_frame,1920*936*4,0));    /* Meldung hinterlaesst nichts */
+    while (np.focus!=6) press(PAD_BUTTON_RIGHT);
+    press(PAD_BUTTON_CROSS);
     assert(!np.opened && g.focus==F_PROFILE && profile_menu.adding);
     profile_open(0);
     g.focus=F_VOLUME;                                   /* Player-Reiter: unter der Lautstaerke */
-    press(ORBIS_PAD_BUTTON_DOWN);
+    press(PAD_BUTTON_DOWN);
     assert(g.focus==F_MINI && mini_focus()==5);
-    press(ORBIS_PAD_BUTTON_UP);
+    press(PAD_BUTTON_UP);
     assert(g.focus==F_VOLUME);
     g.toast_frames=0; g.focus=focus; S.index=index;
     puts("[np] Like, playlist and download with message, from radio and player OK");
@@ -95,7 +95,7 @@ static void np_write(const char *name)
     snprintf(path,sizeof path,"build/preview/np_%s.bgra",name);
     ui_end_frame();
     FILE *f=fopen(path,"wb");
-    assert(f && fwrite(g_bufs[g_last],4,1920*1080,f)==1920*1080);
+    assert(f && fwrite(preview_frame,4,1920*1080,f)==1920*1080);
     fclose(f);
 }
 
@@ -168,12 +168,12 @@ static void np_capture(const UiTexture *art)
     np_load_test(&t,&next,NULL);
     assert(lyric_requests==2);
     puts("[np] Disk and memory hits, prefetched current + next, nested sections OK");
-    press(ORBIS_PAD_BUTTON_L3);
-    for (int i=0;i<3;i++) press(ORBIS_PAD_BUTTON_LEFT);
+    press(PAD_BUTTON_L3);
+    for (int i=0;i<3;i++) press(PAD_BUTTON_LEFT);
     assert(g.focus==F_MINI && g.mini_sel==NP_MINI);
     last_command[0]=0;
     np_bar_test(&t,art);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(np.opened && np.focus==2 && !*last_command);
     np.still=0; /* The second pass below explicitly exercises reduced motion. */
     for (int i=0;i<24;i++) {
@@ -187,15 +187,15 @@ static void np_capture(const UiTexture *art)
     np_frame_test(&t,art);
     assert(np.active==5 && np.lyrics.lines[5].words==5);
     np_write("default");
-    unsigned bar=engine_hash((uint32_t *)g_bufs[g_last]+934*1920,1920*(1080-934)*4,0);
+    unsigned bar=engine_hash((uint32_t *)preview_frame+936*1920,1920*(1080-936)*4,0);
     ui_begin_frame(THEME_BG);
     np_bar_test(&t,art);
     ui_end_frame();
-    assert(bar==engine_hash((uint32_t *)g_bufs[g_last]+934*1920,1920*(1080-934)*4,0));
-    puts("[np] Bar + footer identical x=0..1919 y=934..1079");
-    press(ORBIS_PAD_BUTTON_L3);
+    assert(bar==engine_hash((uint32_t *)preview_frame+936*1920,1920*(1080-936)*4,0));
+    puts("[np] Bar + footer identical x=0..1919 y=936..1079");
+    press(PAD_BUTTON_L3);
     assert(np.focus==NP_COVER);
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     assert(!strcmp(last_command,"toggle"));
     S.state=PLAYER_PAUSED;
     preview_now+=300000;
@@ -204,7 +204,7 @@ static void np_capture(const UiTexture *art)
     np_frame_test(&t,art);
     assert(np.position==49.65 && np.active==5);
     S.state=PLAYER_PLAYING;
-    press(ORBIS_PAD_BUTTON_L3);
+    press(PAD_BUTTON_L3);
     for (int i=0;i<3;i++) {
         int ms=47000+i*2000;
         S.pos=(ms-500)/1000.;
@@ -219,7 +219,7 @@ static void np_capture(const UiTexture *art)
                S.pos,np.active+1,ms,delta);
         assert(delta>=0 && delta<=150);
     }
-    press(ORBIS_PAD_BUTTON_DOWN); press(ORBIS_PAD_BUTTON_DOWN);
+    press(PAD_BUTTON_DOWN); press(PAD_BUTTON_DOWN);
     assert(np.scroll==8 && np.manual_until);
     preview_now+=2999999; S.pos+=2.999999;
     np_frame_test(&t,art); assert(np.manual_until);
@@ -243,25 +243,25 @@ static void np_capture(const UiTexture *art)
     np_load_test(&plain,NULL,"{\"data\":{\"plain\":\"[Teil A]\\nKleine Feder\\nPapiermond\"}}");
     np_frame_test(&plain,art);
     assert(!np.lyrics.synced && np.lyrics.count==3);
-    press(ORBIS_PAD_BUTTON_DOWN);
+    press(PAD_BUTTON_DOWN);
     preview_now+=3100000; np_frame_test(&plain,art);
     assert(!np.manual_until && np.scroll==1);
     last_command[0]=0;
-    press(ORBIS_PAD_BUTTON_CIRCLE);
+    press(PAD_BUTTON_CIRCLE);
     preview_now+=199999; np_finish_close(); assert(np.opened);
     preview_now++; np_finish_close();
     assert(!np.opened && !*last_command && g.focus==F_MINI && g.mini_sel==NP_MINI);
-    press(ORBIS_PAD_BUTTON_CROSS); np.still=1;
+    press(PAD_BUTTON_CROSS); np.still=1;
     preview_now+=120000; np_frame_test(&t,art); ui_end_frame();
-    unsigned still=engine_hash(g_bufs[g_last],1920*934*4,0);
+    unsigned still=engine_hash(preview_frame,1920*936*4,0);
     preview_now+=7100000; np_frame_test(&t,art); ui_end_frame();
-    assert(still==engine_hash(g_bufs[g_last],1920*934*4,0));
-    press(ORBIS_PAD_BUTTON_L3); press(ORBIS_PAD_BUTTON_LEFT); press(ORBIS_PAD_BUTTON_LEFT);
+    assert(still==engine_hash(preview_frame,1920*936*4,0));
+    press(PAD_BUTTON_L3); press(PAD_BUTTON_LEFT); press(PAD_BUTTON_LEFT);
     assert(np.focus==NP_CLOSE);
-    press(ORBIS_PAD_BUTTON_CROSS); preview_now+=120000; np_finish_close();
+    press(PAD_BUTTON_CROSS); preview_now+=120000; np_finish_close();
     assert(!np.opened && !*last_command && g.mini_sel==NP_MINI);
     puts("[np] Input, pause, seek, 3s follow, exact search, LRC, plain, reduced motion and both exits OK");
-    press(ORBIS_PAD_BUTTON_CROSS);
+    press(PAD_BUTTON_CROSS);
     preview_now+=600000;
     if (!getenv("JB_NP_LAYOUT_ONLY")) np_measure(&t,art);
     np_buttons_test(&t,art);

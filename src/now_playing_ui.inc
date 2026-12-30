@@ -1,6 +1,6 @@
 /* Included in ui.c to share its backbuffer, fonts, mask and pixel primitives. */
-enum { NP_BOTTOM=934, NP_TOP=88, NP_BASE=870 };
-#define NP_GREEN 0x4be09bu
+enum { NP_BOTTOM=936, NP_TOP=88, NP_BASE=870 };
+#define NP_GREEN (THEME_ACCENT >> 8)
 static float np_unit(float x) { return x<0 ? 0 : x>1 ? 1 : x; }
 static float np_ease(float x) { x=1-np_unit(x); return 1-x*x*x; }
 #include "now_playing_type.inc"
@@ -64,7 +64,7 @@ static void np_blank(int loading,float alpha)
         for (int i=0;i<6;i++) {
             int w=i%2 ? 420 : 546, y=210+i*82;
             fill_round_px(958,y,958+w,y+24,6,0xffffff00u|(unsigned)(20*alpha));
-            round_outline(958/1.5f,y/1.5f,w/1.5f,16,4,2.f/3,0x10101000u|(unsigned)(255*alpha));
+            round_outline(958/1.5f,y/1.5f,w/1.5f,16,4,2.f/3,0x2A221B00u|(unsigned)(255*alpha));
         }
     } else {
         for (int i=0;i<4;i++) {
@@ -180,7 +180,7 @@ void np_draw(const NowPlaying *v)
     int dy=6+(v->still ? 0 : (int)lrintf(6*cosf(phase)));
     int full=art || layout || !np_ui.settled || !settled || np_ui.dx!=dx || np_ui.dy!=dy ||
              np_ui.focus!=v->focus || np_ui.liked!=v->liked || np_ui.still!=v->still;
-    int strip=v->toast || np_ui.toast ? NP_BASE+1 : NP_BOTTOM-5;   /* Meldung liegt unter den Lyrics und muss wieder weg */
+    int strip=v->toast || np_ui.toast ? NP_BASE+1 : NP_BOTTOM-20;   /* so hoch reicht der Schein des Spulbalkens */
     np_ui.pixels=px; np_ui.art_id=v->cover_id; np_ui.paused=v->paused;
     np_ui.focus=v->focus; np_ui.liked=v->liked; np_ui.still=v->still; np_ui.toast=v->toast;
     np_ui.dx=dx; np_ui.dy=dy; np_ui.settled=settled;

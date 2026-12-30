@@ -15,7 +15,7 @@ int main(int argc, char **argv)
 {
     const char *output = argc > 1 ? argv[1] : "dist/preview_home.png";
     int width = 0, height = 0;
-    const char *modes[] = {"home","profile","radio","lyrics","extras","reserved","quiz","unused","level","universe","party","result","chat","stress","radio_on","radio_off","radio_empty","radio_queue","radio_motion","radio_lyrics","radio_chat","favorites","chat_panel","chat_keys","settings","cup","cup_quiz","cards","cards_pack","cards_reveal"};
+    const char *modes[] = {"home","profile","radio","lyrics","extras","reserved","quiz","unused","level","universe","party","result","chat","stress","radio_on","radio_off","radio_empty","radio_queue","radio_motion","radio_lyrics","radio_chat","favorites","chat_panel","chat_keys","settings","cup","cup_quiz","cards","cards_pack","cards_reveal","grid","grid_fx","grid_over","library","albums","album","tracker","charts","discover","search","downloads","opt_play","opt_look","opt_view","opt_data","opt_sys","nav","mini","radio_report","explore","dim","update_load","update","update_fail"};
     int mode = argc > 2 && !std::strcmp(argv[2], "stress") ? 13 : 0;
     if (argc > 2)
         for (int i = 0; i < int(sizeof(modes)/sizeof(modes[0])); ++i)

@@ -5,16 +5,7 @@
 #include "api.h"
 void vault_audio_map(const ApiTrack *tracks, int n);
 
-enum { VAULT_ALL, VAULT_UNRELEASED, VAULT_STEMS, VAULT_SESSIONS, VAULT_RELEASED,
-       VAULT_REMASTERS, VAULT_MISC, VAULT_CATEGORIES };
-enum { VAULT_RECENT = 6, VAULT_RAIL = 7, VAULT_RAIL_END = VAULT_RECENT + VAULT_RAIL,
-       VAULT_VISIBLE = VAULT_RAIL_END + 3 };
-
-typedef struct {
-    char id[120], title[192], era[32], date[11], recorded[11], released[11], previewed[11], updated[11];
-    char cover_key[125], duration[24];
-    unsigned categories;
-} VaultSong;
+#include "catalog.h"
 
 int vault_init(const char *path);
 void vault_refresh_start(void);

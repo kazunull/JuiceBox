@@ -66,8 +66,6 @@ int  remote_plugin_needs_update(void);
 int  remote_install_plugin(void);     /* 0 = ok, <0 = Fehler */
 int  remote_uninstall_plugin(void);
 
-/* Diagnosezeilen fuer die Settings */
-int  remote_diag(char lines[][100], int max);
-int  remote_export_report(char *path, size_t size);
+int  remote_export_report(const EngineStatus *st, char *path, size_t size);     /* laeuft nebenher, daher eine Kopie des Status */
 
 #endif

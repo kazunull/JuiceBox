@@ -12,26 +12,28 @@
 ![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE%20%7C%20FR%20%7C%20ES%20%7C%20RU-8957e5?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-GPL--3.0-d29922?style=for-the-badge)](LICENSE)
 
-### [⬇ PS4: version 1.04](https://github.com/kazunull/JuiceBox/releases/tag/v1.04) · [⬇ PS5: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5)
+### [⬇ PS4: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.00) · [⬇ PS5: version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.0-ps5)
 
-<img src="screenshots/ps5/home.jpg" alt="JuiceBox 2.0 home screen on PS5">
+<img src="screenshots/ps5/home.jpg" alt="JuiceBox 2.0 home screen">
 
 </div>
 
-## PS5 version 2.0
+## New in version 2.0
 
-A native PS5 app with a completely new look. Tested on firmware 14.42 only.
+The same completely new look on both consoles. Tested on PS4 firmware 14.02 and PS5 firmware 14.42.
 
 - 🏠 **New home screen** with song of the day, new songs, daily charts and, with Square on the welcome card, the latest live chat message
 - 🧭 **Discover** — news, timeline, eras, top lists, snippets, cover gallery, comments and your own listening stats
 - 🧩 **999 GRID** — a block puzzle with your music
 - 🎨 **Six color themes** and an animated background
 - 🎚️ **Crossfade** between songs, plus backup and restore for favorites, playlists and level
+- 🗳️ **Radio on PS4** — listener votes with time left, songs until the DJ and a hint when one of your favorites is up next
+- 🔄 **Update check on PS4** at every start, new versions are downloaded to `/data/pkg`
 - 🌍 **Five languages** — English, German, French, Spanish and Russian
 
 <table>
 <tr>
-<td width="50%"><img src="screenshots/ps5/radio_chat.jpg" alt="999 FM with live chat on PS5"><br><b>999 FM with live chat</b></td>
+<td width="50%"><img src="screenshots/ps5/radio_chat.jpg" alt="999 FM with live chat"><br><b>999 FM with live chat</b></td>
 <td width="50%"><img src="screenshots/ps5/grid.jpg" alt="999 GRID"><br><b>999 GRID</b></td>
 </tr>
 <tr>
@@ -44,7 +46,7 @@ A native PS5 app with a completely new look. Tested on firmware 14.42 only.
 </tr>
 </table>
 
-The PS4 version is still 1.04 and keeps its own look for now. A PS4 version of 2.0 is planned.
+<sub>Screenshots are rendered with sample data.</sub>
 
 ## Features
 
@@ -56,62 +58,6 @@ The PS4 version is still 1.04 and keeps its own look for now. A PS4 version of 2
 - 👑 **Weekly Cup** — one quiz round per day, leaderboard, medals and a crown for the winner
 - 🃏 **999 Collection** — 300 song cards in four tiers, packs every day, for cup medals and every 5 levels
 - 🏆 **999 Mode** with quiz, levels and party voting
-- 🌍 **English and German** on both consoles, plus French, Spanish and Russian on PS5
-
-## Screenshots of the PS4 version
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<img src="screenshots/np.jpg" alt="Synced lyrics">
-<br><b>Synced lyrics</b><br>
-<sub>Full-screen Now Playing that follows the song word by word.</sub>
-</td>
-<td width="50%" valign="top">
-<img src="screenshots/chat_panel.jpg" alt="999 FM with live chat">
-<br><b>999 FM with live chat</b><br>
-<sub>Listen to the radio and chat right next to it, with level badges.</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="screenshots/chat_keys.jpg" alt="Chat keyboard and stickers">
-<br><b>Chat keyboard and stickers</b><br>
-<sub>Controller keyboard in English or German, stickers unlock with your level.</sub>
-</td>
-<td width="50%" valign="top">
-<img src="screenshots/favorites.jpg" alt="Favorites">
-<br><b>Favorites</b><br>
-<sub>Everything you hearted, in one list.</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="screenshots/level.jpg" alt="Levels and stickers">
-<br><b>Levels and stickers</b><br>
-<sub>Earn XP, collect badges, unlock 18 stickers.</sub>
-</td>
-<td width="50%" valign="top">
-<img src="screenshots/extras.jpg" alt="999 Mode">
-<br><b>999 Mode</b><br>
-<sub>Guess the song, Weekly Cup, 999 Collection, packs and more.</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="screenshots/cup.jpg" alt="Weekly Cup">
-<br><b>Weekly Cup</b><br>
-<sub>The same 10 songs for everyone each day. Medals bring XP and card packs.</sub>
-</td>
-<td width="50%" valign="top">
-<img src="screenshots/cards.jpg" alt="999 Collection">
-<br><b>999 Collection</b><br>
-<sub>Collect 300 song cards, from Common to Legendary.</sub>
-</td>
-</tr>
-</table>
-
-<sub>Screenshots are rendered with sample data.</sub>
 
 ## Stickers
 
@@ -123,9 +69,11 @@ The PS4 version is still 1.04 and keeps its own look for now. A PS4 version of 2
 ## Installation on PS4
 
 1. Jailbroken PS4 with a homebrew enabler such as GoldHEN.
-2. Download `JuiceBox-1.04.pkg` from [version 1.04](https://github.com/kazunull/JuiceBox/releases/tag/v1.04).
-3. Install it with the Package Installer. Delete older test versions first.
+2. Download `JuiceBox-2.00.pkg` from [version 2.0](https://github.com/kazunull/JuiceBox/releases/tag/v2.00).
+3. Install it with the Package Installer, right over 1.04. Your profiles, favorites and downloads stay.
 4. Start JuiceBox with an internet connection.
+
+Versions before 2.0 can no longer use the live chat.
 
 ## Installation on PS5
 
@@ -146,7 +94,7 @@ Since 1.03 the music keeps playing when you leave the app — in the home menu a
 
 It is **opt-in** and **off by default**, because it sets system credentials on JuiceBox's own process so the console's audio server accepts it as a background music source:
 
-- To enable it, set **Settings → Background playback** to ON and restart JuiceBox. Switch it off the same way.
+- To enable it, set **Settings → Playback → Background playback** to ON and restart JuiceBox. Switch it off the same way.
 - The patch lives in **RAM only**, on JuiceBox's own process — no writes to flash or system files, and no system process is modified. A reboot reverts everything.
 - Requires GoldHEN (it provides the `kexec` entry point used to set the credentials).
 

@@ -9,11 +9,18 @@
 #define KZ_LOG_FALLBACK "/data/kazumusic.log"
 #endif
 
+/* /app0 ist das Paket (nur lesen). Dieselben Ordner wie bis 1.04, damit alle Daten bleiben. */
+#define JB_APP_DIR  "/app0"
+#define JB_ROOT_DIR "/data"
+#define JB_DATA_DIR JB_ROOT_DIR "/juicebox"
+
 #include <pthread.h>
 #include <stddef.h>
 
 void kz_log_init(void);
+int  storage_init(void);              /* 1 = Speicher beschreibbar */
 void kz_log_init_file(const char *path);
+void app_quit(void) __attribute__((noreturn));
 void kz_log_close(void);
 const char *kz_log_path(void);
 
@@ -24,9 +31,7 @@ const char *kz_log_path(void);
 #endif
 int kz_thread_start(pthread_t *out, void *(*fn)(void *), void *arg, size_t stack, int detach);
 
-/* Dateigroesse ueber fopen/fseek (stat() ist hier nicht nutzbar: OpenOrbis
- * deklariert die musl-struct stat, libkernel befuellt die FreeBSD-Variante).
- * Rueckgabe: Groesse in Bytes oder -1, wenn die Datei fehlt. */
+/* Rueckgabe: Groesse in Bytes oder -1, wenn die Datei fehlt. */
 long kz_file_size(const char *path);
 void kz_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <orbis/Pad.h>
+#include <ps5.h>
 
 #include "api.h"
 #include "discover.h"
@@ -105,7 +105,7 @@ static void clear_history(void)
     while (history_count > 0) free(history[--history_count].body);
 }
 
-static const char *loc(const char *de, const char *en) { return i18n_lang() == LANG_DE ? de : en; }
+#define loc(de, en) KZ_TR(de, en)
 static const char *name(int i) { return loc(features[i].de, features[i].en); }
 
 static int next_value(Value container, const char **at, char *key, size_t key_size, Value *out)
@@ -171,6 +171,7 @@ static void collect_rows(void)
     row_count = 0;
     row_at = list_top = view_top = reading = lyric_timing = 0;
     next_url[0] = prev_url[0] = 0;
+    data = (Value){0};                                /* zeigte in die alte Antwort */
     if (!body) return;
     const char *end = body + strlen(body);
     Value root = {js_ws(body, end), end};
@@ -329,6 +330,10 @@ void discover_enter(const char *id)
     revision++;
 }
 
+static int discard, text_more;
+
+int discover_loading(void) { return busy; }
+
 void discover_poll(void)
 {
     if (editing) {
@@ -353,11 +358,14 @@ void discover_poll(void)
     if (!completed) return;
     pthread_join(worker, NULL);
     busy = 0;
-    error = rc;
-    done = 1;
-    free(body);
-    body = new_body;
-    if (feature == fetched_feature) collect_rows();
+    if (discard) { free(new_body); discard = 0; }     /* inzwischen mit O zurueckgegangen */
+    else {
+        error = rc;
+        done = 1;
+        free(body);
+        body = new_body;
+        if (feature == fetched_feature) collect_rows();
+    }
     revision++;
     if (pending_song[0]) {
         char id[sizeof(pending_song)];
@@ -460,30 +468,31 @@ static void back_page(void)
 
 int discover_input(unsigned pressed, unsigned repeat)
 {
-    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-        if (busy) return 1;
+    if (pressed & PAD_BUTTON_CIRCLE) {
+        if (busy && history_count) { discard = 1; back_page(); return 0; }
+        if (busy && !result_focus) return 1;
         if (reading) { reading = view_top = 0; revision++; return 0; }
         if (history_count) { back_page(); return 0; }
         if (result_focus) { result_focus = 0; revision++; return 0; }
         return 1;
     }
     if (busy) return 0;
-    if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+    if (pressed & PAD_BUTTON_TRIANGLE) {
         const char *initial = strstr(features[feature].route, "{id}") && !(category == SONG && song_id[0])
                             ? row_id : query;
         editing = text_input_open(initial);
         return 0;
     }
-    int delta = !!(repeat & ORBIS_PAD_BUTTON_DOWN) - !!(repeat & ORBIS_PAD_BUTTON_UP);
+    int delta = !!(repeat & PAD_BUTTON_DOWN) - !!(repeat & PAD_BUTTON_UP);
     if (result_focus) {
-        if ((pressed & ORBIS_PAD_BUTTON_R2) && trusted_url(next_url)) { start_url(next_url); return 0; }
-        if ((pressed & ORBIS_PAD_BUTTON_L2) && trusted_url(prev_url)) { start_url(prev_url); return 0; }
-        if (pressed & ORBIS_PAD_BUTTON_LEFT) {
+        if ((pressed & PAD_BUTTON_R2) && trusted_url(next_url)) { start_url(next_url); return 0; }
+        if ((pressed & PAD_BUTTON_L2) && trusted_url(prev_url)) { start_url(prev_url); return 0; }
+        if (pressed & PAD_BUTTON_LEFT) {
             if (history_count && strstr(features[feature].route, "{id}")) back_page();
             else { result_focus = 0; revision++; }
             return 0;
         }
-        if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+        if (pressed & PAD_BUTTON_SQUARE) {
             if (feature == LYRICS && done && !error) {
                 lyric_timing = !lyric_timing;
                 view_top = 0;
@@ -491,12 +500,12 @@ int discover_input(unsigned pressed, unsigned repeat)
             } else follow();
             return 0;
         }
-        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        if (pressed & PAD_BUTTON_CROSS) {
             if (!done || error) submit();
             else if (!reading && row_count) { reading = 1; view_top = 0; revision++; }
         }
         if (reading || !row_count) {
-            if (delta && view_top + delta >= 0 && view_top < 10000) { view_top += delta; revision++; }
+            if (delta && view_top + delta >= 0 && (delta < 0 || text_more)) { view_top += delta; revision++; }
         } else if (delta && row_at + delta >= 0 && row_at + delta < row_count) {
             row_at += delta;
             if (row_at < list_top) list_top = row_at;
@@ -505,9 +514,9 @@ int discover_input(unsigned pressed, unsigned repeat)
         }
         return 0;
     }
-    if (pressed & ORBIS_PAD_BUTTON_LEFT) return 1;
-    if (pressed & (ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R2)) {
-        int step = pressed & ORBIS_PAD_BUTTON_L2 ? -1 : 1;
+    if (pressed & PAD_BUTTON_LEFT) return 1;
+    if (pressed & (PAD_BUTTON_L2 | PAD_BUTTON_R2)) {
+        int step = pressed & PAD_BUTTON_L2 ? -1 : 1;
         do {
             category = (category + CATEGORY_COUNT + step) % CATEGORY_COUNT;
         } while (category == SONG && !song_id[0]);
@@ -517,7 +526,7 @@ int discover_input(unsigned pressed, unsigned repeat)
     } else if (delta && position + delta >= 0) {
         int next = feature_at(category, position + delta);
         if (next >= 0) { clear_history(); position += delta; pick(next); }
-    } else if (pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_RIGHT)) {
+    } else if (pressed & (PAD_BUTTON_CROSS | PAD_BUTTON_RIGHT)) {
         result_focus = 1;
         revision++;
         if (!done || error) submit();
@@ -583,16 +592,16 @@ static void print_value(Print *print, Value value, const char *label, int depth)
 
 void discover_draw(int focused)
 {
-    const float x = UI_SIDEBAR_W + 24, rx = x + 298, right = 1248;
+    const float x = UI_PAD, rx = x + 298, right = UI_W - UI_PAD;
     const char *categories[] = { loc("Musik","Music"), loc("Archiv","Archive"), loc("Aktuell","Activity"),
                                  "Song" };
-    ui_text(loc("Entdecken", "Discover"), x, 88, 34, THEME_TEXT, 620);
-    ui_text_right("juicewrld.io", right, 100, 17, THEME_ACCENT);
+    ui_text(loc("Song-Archiv", "Song archive"), x, 104, 28, THEME_TEXT, 620);
+    ui_text_right("juicewrld.io", right, 115, 16, THEME_ACCENT);
     for (int i = 0; i < CATEGORY_COUNT; i++) {
         if (i == SONG && !song_id[0]) continue;
         float cx = x + i * 139;
-        if (i == category) ui_round_rect(cx, 142, 128, 39, 10, THEME_CARD_SEL);
-        ui_text_centered(categories[i], cx + 64, 152, 18, i == category ? THEME_ACCENT : THEME_TEXT_DIM);
+        if (i == category) ui_round_rect(cx, 145, 128, 38, 10, THEME_CARD_SEL);
+        ui_text_centered(categories[i], cx + 64, 154, 18, i == category ? THEME_ACCENT : THEME_TEXT_DIM);
     }
     ui_panel(x, 193, 282, 426);
     int count = 0;
@@ -610,11 +619,11 @@ void discover_draw(int focused)
     ui_panel(rx, 193, right - rx, 426);
     if (focused && result_focus) ui_round_outline(rx, 193, right - rx, 426, 12, 2, THEME_FOCUS);
     ui_text(name(feature), rx + 19, 201, 22, THEME_TEXT, right - rx - 40);
-    if (busy || error || !done) {
+    if ((busy && !discard) || error || !done) {
         char text[116];
-        if (busy) snprintf(text, sizeof(text), "%s", loc("Daten werden geladen …", "Loading …"));
+        if (busy && !discard) snprintf(text, sizeof(text), "%s", loc("Daten werden geladen …", "Loading …"));
         else if (error) snprintf(text, sizeof(text), "%s (%d)", loc("Abruf fehlgeschlagen", "Could not load"), error);
-        if (!busy && !error) {
+        if ((!busy || discard) && !error) {
             /* Noch nichts geladen: klarer Hinweis statt leerer Flaeche. */
             const float cx = (rx + right) / 2;
             char hint[160], route[160];
@@ -651,6 +660,7 @@ void discover_draw(int focused)
         }
         Print print = {.x=rx + 19, .y=247, .width=right - rx - 40};
         print_value(&print, shown, "", 0);
+        text_more = print.line >= view_top + 14;
         if (!print.line) ui_text(loc("Keine Einträge", "No entries"), rx + 20, 253, 18, THEME_TEXT_DIM, 500);
         if (view_top > 0 && print.line <= view_top) view_top = print.line ? print.line - 1 : 0;
     }

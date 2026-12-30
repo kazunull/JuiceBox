@@ -8,6 +8,7 @@
 
 #define MUSIC_LIST_URL "https://juicewrldapi.com/juicewrld/files/list-all/"
 #define MUSIC_AUDIO_URL "https://juicewrldapi.com/juicewrld/files/download/?path="
+#define MUSIC_SNIPPET_URL "https://juicewrldapi.com/juicewrld/files/download-compressed/?path="    /* Ton als MP3 */
 #define MUSIC_COVER_URL "https://juicewrldapi.com/juicewrld/files/cover-art/?path="
 #define MUSIC_COVER_SMALL "&small=true"
 #define MUSIC_UNRELEASED_ROOT "Compilation/2. Unreleased Discography/"
@@ -29,6 +30,13 @@ static inline int music_track_path(const char *path)
             !strncmp(path, "Instrumentals/", sizeof("Instrumentals/") - 1)) &&
            name && name[1] && ext && ext > name + 1 &&
            (mp3 || wav) &&
+           !strpbrk(path, "\r\n\\") && !strstr(path, "/../") && !strstr(path, "/./");
+}
+
+/* Snippets sind Videos, geladen wird nur ihr Ton. Sie stehen nicht im Katalog. */
+static inline int music_snippet_path(const char *path)
+{
+    return !strncmp(path, "Snippets/", sizeof("Snippets/") - 1) && strlen(path) > 13 &&
            !strpbrk(path, "\r\n\\") && !strstr(path, "/../") && !strstr(path, "/./");
 }
 
